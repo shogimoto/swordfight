@@ -48,3 +48,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d12; col
 #tweak label { display: flex; justify-content: space-between; align-items: center; padding: 1px 0; }
 #tweak input { width: 80px; font: inherit; background: #0d0d10; color: #eee; border: 1px solid #333; padding: 1px 4px; }
 #tweak input.changed { border-color: #e0a030; color: #ffd27a; }
+#overlay .opps { display: flex; gap: 12px; margin: 14px 0 6px; }
+#overlay .opps button { flex: 1; text-align: left; font: inherit; color: #e8e2d4; background: rgba(40,36,30,.8); border: 1px solid rgba(255,230,190,.25); padding: 10px 12px; cursor: pointer; }
+#overlay .opps button:hover { border-color: #ff9c70; }
+#overlay .opps button.sel { border-color: #ff7d5e; box-shadow: 0 0 0 1px #ff7d5e inset; }
+#overlay .opps b { display: block; font-size: 16px; margin-bottom: 3px; }
+#overlay .opps span { font-size: 13px; opacity: .75; }
+#tweak-btn { position: fixed; top: 10px; right: 10px; z-index: 6; font: 13px ui-monospace, Menlo, monospace; background: rgba(20,20,26,.8); color: #e8e2d4; border: 1px solid #555; padding: 4px 8px; cursor: pointer; }

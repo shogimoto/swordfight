@@ -28,7 +28,7 @@ export function createDevices(canvas) {
   }
   addEventListener('keydown', (e) => {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-    if (['Space', 'ControlLeft', 'Tab'].includes(e.code)) e.preventDefault();
+    if (['Space', 'ControlLeft', 'Tab', 'F2'].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
     keys.add(e.code);
     const a = actionForKey(e.code);

@@ -174,6 +174,8 @@ export function updatePlayer(sim, input) {
     case 'blockstun':
     case 'deflectstun': {
       p.guardT++;
+      // A posture break you just caused can be finished straight away.
+      if (peek(buf, 'attack', f) && canDeathblow(sim, p)) { consume(buf, 'attack', f); startDeathblow(sim, p); break; }
       // Re-pressing deflect is always allowed: this is what makes deflecting strings possible.
       if (consume(buf, 'deflect', f)) { startGuard(sim, p); break; }
       if (p.t >= p.stun) {
@@ -190,7 +192,7 @@ export function updatePlayer(sim, input) {
         if (p.t <= a.startup && p.lockOn) {
           p.yaw = turnToward(p.yaw, yawTo(p.pos.x, p.pos.z, sim.boss.pos.x, sim.boss.pos.z), 540 * DEG * DT);
         }
-        const close = dist2D(p.pos, sim.boss.pos) < c.radius + config.boss.radius + 0.9;
+        const close = dist2D(p.pos, sim.boss.pos) < c.radius + sim.boss.cfg.radius + 0.9;
         if (!close) {
           p.pos.x += Math.sin(p.yaw) * a.lunge * DT;
           p.pos.z += Math.cos(p.yaw) * a.lunge * DT;

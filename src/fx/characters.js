@@ -208,7 +208,7 @@ export function poseBoss(fig, b) {
   let pose = POSES.rest, extra = { legs }, trail = false, glow = 0;
   switch (b.state) {
     case 'attack': {
-      const m = config.boss.moves[b.moveName];
+      const m = b.cfg.moves[b.moveName];
       pose = swingPose(BOSS_ANIM[b.moveName] || 'slashR', b.t, m.startup, m.active, m.recovery);
       trail = b.t >= m.startup - 1 && b.t < m.startup + m.active + 3;
       // telegraph: blade glints during the last part of startup

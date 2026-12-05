@@ -7,12 +7,12 @@ function floorTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 512;
   const g = c.getContext('2d');
-  g.fillStyle = '#3a3733'; g.fillRect(0, 0, 512, 512);
+  g.fillStyle = '#5a564f'; g.fillRect(0, 0, 512, 512);
   // stone slabs with subtle variation (fixed pattern, no randomness needed for determinism but fine either way)
   let s = 3;
   const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
-    const v = 48 + Math.floor(r() * 16);
+    const v = 92 + Math.floor(r() * 20);
     g.fillStyle = `rgb(${v},${v - 2},${v - 5})`;
     g.fillRect(x * 64 + 2, y * 64 + 2, 60, 60);
     for (let i = 0; i < 30; i++) { g.fillStyle = `rgba(0,0,0,${r() * 0.12})`; g.fillRect(x * 64 + r() * 60, y * 64 + r() * 60, 3, 3); }
@@ -26,12 +26,12 @@ function floorTexture() {
 }
 
 export function buildArena(scene) {
-  scene.background = new THREE.Color(0x10141d);
-  scene.fog = new THREE.Fog(0x10141d, 18, 48);
+  scene.background = new THREE.Color(0x34405a);
+  scene.fog = new THREE.Fog(0x34405a, 26, 70);
 
-  const hemi = new THREE.HemisphereLight(0x8a9ac8, 0x2a2218, 1.5);
+  const hemi = new THREE.HemisphereLight(0xb8c6e8, 0x4a3e30, 2.4);
   scene.add(hemi);
-  const moon = new THREE.DirectionalLight(0xc8d4ff, 2.2);
+  const moon = new THREE.DirectionalLight(0xdde4ff, 3.2);
   moon.position.set(-12, 22, 10);
   moon.castShadow = true;
   moon.shadow.mapSize.set(2048, 2048);
@@ -39,7 +39,7 @@ export function buildArena(scene) {
   sc.left = sc.bottom = -20; sc.right = sc.top = 20; sc.near = 1; sc.far = 60;
   moon.shadow.bias = -0.0005;
   scene.add(moon);
-  const warm = new THREE.PointLight(0xff9a50, 6, 30, 1.6);
+  const warm = new THREE.PointLight(0xffb070, 14, 36, 1.4);
   warm.position.set(0, 4, 0);
   scene.add(warm);
 
@@ -78,13 +78,16 @@ export function buildArena(scene) {
     const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.4, 0.3), new THREE.MeshBasicMaterial({ color: 0xffb060 }));
     lantern.position.set(pl.x * 0.93, 2.4, pl.z * 0.93);
     scene.add(lantern);
+    const ll = new THREE.PointLight(0xffa860, 5, 14, 1.5);
+    ll.position.copy(lantern.position);
+    scene.add(ll);
   }
 
   // distant silhouettes: moon + hills
   const moonDisc = new THREE.Mesh(new THREE.CircleGeometry(4, 32), new THREE.MeshBasicMaterial({ color: 0xe8ecff, fog: false }));
   moonDisc.position.set(-30, 26, 45); moonDisc.lookAt(0, 0, 0);
   scene.add(moonDisc);
-  const hillMat = new THREE.MeshBasicMaterial({ color: 0x0c0f15, fog: false });
+  const hillMat = new THREE.MeshBasicMaterial({ color: 0x1c2333, fog: false });
   for (let i = 0; i < 14; i++) {
     const a = (i / 14) * Math.PI * 2;
     const h = new THREE.Mesh(new THREE.ConeGeometry(10 + (i % 3) * 4, 8 + (i % 4) * 3, 6), hillMat);

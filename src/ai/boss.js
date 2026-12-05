@@ -12,10 +12,12 @@ import { config } from '../config.js';
 import { DT, DEG, turnToward, yawTo, dist2D } from '../core/math.js';
 import { createStats, regenPosture } from '../combat/stats.js';
 
-export function createBoss(x = 0, z = 4) {
-  const c = config.boss;
+export function createBoss(x = 0, z = 4, opponent = 'boss') {
+  const c = config[opponent] || config.boss;
   return {
     kind: 'boss',
+    opponent,
+    cfg: c, // live reference: tweak-panel edits apply immediately
     pos: { x, y: 0, z },
     prev: { x, y: 0, z, yaw: Math.PI },
     yaw: Math.PI,
@@ -51,7 +53,7 @@ function setState(b, state, stun = 0) {
 }
 
 export function currentMove(b) {
-  return b.moveName ? config.boss.moves[b.moveName] : null;
+  return b.moveName ? b.cfg.moves[b.moveName] : null;
 }
 
 export function moveActive(b) {
@@ -68,12 +70,12 @@ function beginMove(sim, b, name) {
   b.hitDone = false;
   b.state = 'attack';
   b.t = 0;
-  const m = config.boss.moves[name];
+  const m = b.cfg.moves[name];
   sim.events.push({ type: 'bossMove', move: name, perilous: m.perilous || null, startup: m.startup });
 }
 
 export function startString(sim, b, name) {
-  const s = config.boss.strings[name];
+  const s = b.cfg.strings[name];
   b.stringName = name;
   b.queue = s.moves.slice(1);
   b.branchUsed = false;
@@ -82,7 +84,7 @@ export function startString(sim, b, name) {
 
 function nextMoveName(sim, b) {
   if (b.queue.length) return b.queue.shift();
-  const s = config.boss.strings[b.stringName];
+  const s = b.cfg.strings[b.stringName];
   if (!b.branchUsed && s.branch) {
     b.branchUsed = true;
     const pick = b.forcedBranch ?? sim.rng.weighted(s.branch);
@@ -92,7 +94,7 @@ function nextMoveName(sim, b) {
 }
 
 function think(sim, b) {
-  const c = config.boss, ai = c.ai;
+  const c = b.cfg, ai = c.ai;
   const p = sim.player;
   const d = dist2D(b.pos, p.pos);
   if (p.state === 'dead') { setState(b, 'idle'); return; }
@@ -126,7 +128,7 @@ function face(b, p, degPerSec) {
 
 export function updateBoss(sim) {
   const b = sim.boss, p = sim.player;
-  const c = config.boss, ai = c.ai;
+  const c = b.cfg, ai = c.ai;
   const d = dist2D(b.pos, p.pos);
 
   // behaviour meters

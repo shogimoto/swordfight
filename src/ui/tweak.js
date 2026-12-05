@@ -8,6 +8,7 @@ function walk(obj, path, out) {
   for (const [k, v] of Object.entries(obj)) {
     const p = [...path, k];
     if (typeof v === 'number') out.push(p);
+    else if (typeof v === 'string') continue;
     else if (Array.isArray(v) && v.every((x) => typeof x === 'number')) v.forEach((_, i) => out.push([...p, i]));
     else if (v && typeof v === 'object') walk(v, p, out);
   }
@@ -34,7 +35,7 @@ export function loadOverrides() {
 export function createTweakPanel(root, onChange) {
   const groups = {};
   const paths = walk(config, [], []).filter((p) => p[0] !== 'arena');
-  let html = '<div class="tw-head"><b>Config</b> <button data-a="copy">Copy JSON (changes)</button> <button data-a="reset">Reset all</button> <span class="tw-note">saved in this browser · ` to close</span></div><div class="tw-body">';
+  let html = '<div class="tw-head"><b>Config</b> <button data-a="copy">Copy JSON (changes)</button> <button data-a="reset">Reset all</button> <span class="tw-note">saved in this browser · Tab / F2 to close</span></div><div class="tw-body">';
   for (const p of paths) {
     const g = p.slice(0, Math.min(p.length - 1, 3)).join('.');
     (groups[g] ||= []).push(p);

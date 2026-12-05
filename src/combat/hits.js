@@ -34,7 +34,7 @@ export function breakBoss(sim) {
 
 function bossPosture(sim, amount) {
   const b = sim.boss;
-  if (addPosture(b.stats, amount, config.boss.postureRegen)) { breakBoss(sim); return true; }
+  if (addPosture(b.stats, amount, b.cfg.postureRegen)) { breakBoss(sim); return true; }
   return false;
 }
 
@@ -53,7 +53,7 @@ export function resolveBossAttack(sim) {
     setState(p, 'mikiri', P.mikiri.frames);
     hitstop(sim, C.hitstop.mikiri);
     sim.events.push({ type: 'mikiri', at, shake: C.shake.perfectDeflect });
-    if (!bossPosture(sim, P.mikiri.postureDmg)) setBossState(b, 'stagger', config.boss.staggerFrames);
+    if (!bossPosture(sim, P.mikiri.postureDmg)) setBossState(b, 'stagger', b.cfg.staggerFrames);
     return;
   }
 
@@ -116,9 +116,9 @@ export function resolvePlayerAttack(sim) {
   const a = currentAttack(p);
   if (p.t < a.startup || p.t >= a.startup + a.active) return;
   if (b.state === 'broken' || b.state === 'deathblown' || b.state === 'dead') return;
-  if (!inSector(p, b, a.range, a.arc, config.boss.radius)) return;
+  if (!inSector(p, b, a.range, a.arc, b.cfg.radius)) return;
   p.hitDone = true;
-  const B = config.boss, C = config.combat;
+  const B = b.cfg, C = config.combat;
   const at = midpoint(p, b);
 
   if (canBlock(b) && facing(b, p, 160)) {
@@ -161,7 +161,7 @@ export function performJumpKick(sim) {
   p.vy = P.jumpKick.bounce;
   hitstop(sim, config.combat.hitstop.jumpKick);
   sim.events.push({ type: 'jumpKick', at: midpoint(p, b, 1.8), shake: config.combat.shake.block });
-  if (!bossPosture(sim, P.jumpKick.postureDmg) && b.state !== 'broken') setBossState(b, 'stagger', config.boss.staggerFrames);
+  if (!bossPosture(sim, P.jumpKick.postureDmg) && b.state !== 'broken') setBossState(b, 'stagger', b.cfg.staggerFrames);
 }
 
 export function performDeathblow(sim) {

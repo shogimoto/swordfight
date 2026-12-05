@@ -3,7 +3,7 @@
 //  1 frame = 16.7 ms.  6 frames = 100 ms.  30 frames = 0.5 s.  60 frames = 1 s.
 //  Speeds are metres per second, angles are degrees.
 //
-//  In the running game press ` (backquote) or F2 to open the tweak panel: changes
+//  In the running game press Tab or F2 (or `) to open the tweak panel, or click the ⚙ button: changes
 //  apply instantly and "Copy JSON" gives you the edited values to paste back here.
 // ============================================================================
 
@@ -99,6 +99,7 @@ export const config = {
   },
 
   boss: {
+    name: 'Kuroba Sōen · Master of the Moonlit Hall',
     radius: 0.5,
     maxVitality: 220,
     maxPosture: 140,
@@ -170,3 +171,54 @@ export const config = {
     followLerp: 10,
   },
 };
+
+// ----------------------------------------------------------------------------
+//  Training partner: a slower, gentler swordsman for learning the system.
+//  Starts from the boss values above and overrides these. Strings are replaced
+//  outright (few mix-ups). Pick him on the start screen.
+// ----------------------------------------------------------------------------
+const traineeOverrides = {
+  name: 'Hayato · Dojo Senior (training partner)',
+  maxVitality: 140,
+  maxPosture: 90,
+  walkSpeed: 2.0,
+  runSpeed: 4.0,
+  strafeSpeed: 1.4,
+  turnRate: 200,
+  postureRegen: { delay: 70, perSecond: 7 },
+  deflectAfterBlocks: 8,
+  spamPunish: { windowFrames: 90, presses: 12 },
+  armorWhileAttacking: false, // your hits interrupt him
+  brokenFrames: 300,
+  deathblowsToKill: 1,
+  ai: {
+    attackChance: 0.2,
+    afterStringRest: [55, 95],
+    afterHitRetaliate: 0.15,
+    turtlePerilousMult: 1.5,
+  },
+  moves: {
+    slashA:   { startup: 32, active: 6, recovery: 34, damage: 9,  postureDmg: 12, deflectPosture: 16, lunge: 1.6, track: 160 },
+    slashB:   { startup: 28, active: 6, recovery: 34, damage: 9,  postureDmg: 12, deflectPosture: 16, lunge: 1.6, track: 140 },
+    slashC:   { startup: 38, active: 6, recovery: 40, damage: 12, postureDmg: 16, deflectPosture: 20, lunge: 2.0, track: 120 },
+    quick:    { startup: 20, active: 5, recovery: 34, damage: 8,  postureDmg: 10, deflectPosture: 14, lunge: 1.8, track: 160 },
+    thrust:   { startup: 52, active: 8, recovery: 50, damage: 16, postureDmg: 18, deflectPosture: 20, lunge: 6.0, track: 100 },
+    sweep:    { startup: 48, active: 8, recovery: 50, damage: 14, lunge: 1.5, track: 80 },
+  },
+};
+const traineeStrings = {
+  single:  { moves: ['slashA'], range: [0, 3.4], weight: 2 },
+  flurry:  { moves: ['slashA', 'slashB'], branch: [['slashC', 1], ['stop', 3]], range: [0, 3.6], weight: 2 },
+  thrust:  { moves: ['thrust'], range: [2.5, 7.0], weight: 1, perilous: true },
+  sweep:   { moves: ['sweep'], range: [0, 3.2], weight: 1, perilous: true },
+  counter: { moves: ['quick'], range: [0, 99], weight: 0 },
+};
+
+function deepMerge(base, over) {
+  const out = Array.isArray(base) ? base.slice() : { ...base };
+  for (const [k, v] of Object.entries(over)) {
+    out[k] = v && typeof v === 'object' && !Array.isArray(v) && base[k] && typeof base[k] === 'object' ? deepMerge(base[k], v) : v;
+  }
+  return out;
+}
+config.trainee = { ...deepMerge(JSON.parse(JSON.stringify(config.boss)), traineeOverrides), strings: traineeStrings };

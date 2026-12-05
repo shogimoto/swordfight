@@ -30,5 +30,5 @@ npm test             # Node replay tests + headless Playwright harness on the bu
 - `window.__dojo` exposes `{ config, createSim, stepSim, forceBossString, hashSim, makeInput }` in the built page for the headless harness.
 
 ## In-game debug
-- `` ` `` / F2: live tweak panel for every number in `config.js` (saved in the browser, "Copy JSON" exports your changes). Add `?defaults` to the URL to ignore saved tweaks.
+- Tab / F2 / `` ` `` (or the ⚙ button): live tweak panel for every number in `config.js` (saved in the browser, "Copy JSON" exports your changes). Add `?defaults` to the URL to ignore saved tweaks.
 - `T` / F3: frame-data overlay (boss move phase, your guard frame and perfect window).

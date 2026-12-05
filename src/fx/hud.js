@@ -1,12 +1,11 @@
 // DOM HUD: vitality/posture bars, perilous kanji, deathblow marker, banners, frame-data overlay.
 import { config } from '../config.js';
 
-const BOSS_NAME = 'Kuroba Sōen · Master of the Moonlit Hall';
 
 export function createHud(root) {
   root.innerHTML = `
   <div id="boss-hud">
-    <div class="name">${BOSS_NAME}</div>
+    <div class="name"></div>
     <div class="pips"><span class="pip"></span><span class="pip"></span></div>
     <div class="bar vit"><div class="fill"></div></div>
   </div>
@@ -26,6 +25,7 @@ export function createHud(root) {
     bossVit: $('#boss-hud .vit .fill'), pips: [...root.querySelectorAll('.pip')],
     bossPost: $('.posture.boss .pfill'), bossPostBar: $('.posture.boss'),
     plVit: $('#player-hud .vit .fill'), plPost: $('.posture.player .pfill'), plPostBar: $('.posture.player'),
+    name: $('#boss-hud .name'),
     kanji: $('#kanji'), marker: $('#marker'), lockdot: $('#lockdot'), banner: $('#banner'), frames: $('#frames'),
   };
   let bannerUntil = 0, kanjiUntil = 0;
@@ -51,7 +51,8 @@ export function createHud(root) {
       el.plVit.style.transform = `scaleX(${(p.stats.vitality / p.stats.maxVitality).toFixed(3)})`;
       postureStyle(el.bossPost, el.bossPostBar, b.stats.posture / b.stats.maxPosture);
       postureStyle(el.plPost, el.plPostBar, p.stats.posture / p.stats.maxPosture);
-      el.pips.forEach((pip, i) => pip.classList.toggle('used', i < b.deathblows));
+      if (el.name.textContent !== b.cfg.name) el.name.textContent = b.cfg.name;
+      el.pips.forEach((pip, i) => { pip.style.display = i < b.cfg.deathblowsToKill ? '' : 'none'; pip.classList.toggle('used', i < b.deathblows); });
 
       const head = project(b.pos.x, 2.55 + b.pos.y, b.pos.z);
       const chest = project(b.pos.x, 1.35, b.pos.z);
@@ -68,7 +69,7 @@ export function createHud(root) {
 
       el.frames.style.display = showFrames ? 'block' : 'none';
       if (showFrames) {
-        const m = b.moveName ? config.boss.moves[b.moveName] : null;
+        const m = b.moveName ? b.cfg.moves[b.moveName] : null;
         let phase = '';
         if (m) phase = b.t < m.startup ? `startup ${b.t}/${m.startup}` : b.t < m.startup + m.active ? `ACTIVE ${b.t - m.startup + 1}/${m.active}` : `recovery ${b.t - m.startup - m.active}/${m.recovery}`;
         el.frames.textContent =

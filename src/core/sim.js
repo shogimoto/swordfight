@@ -8,7 +8,7 @@ import { createBoss, updateBoss, startString } from '../ai/boss.js';
 import { resolveBossAttack, resolvePlayerAttack, performDeathblow, performJumpKick } from '../combat/hits.js';
 import { collideWorld, separate } from '../world/collision.js';
 
-export function createSim({ seed = 1234, bossAI = true, player = [0, -4], boss = [0, 3] } = {}) {
+export function createSim({ seed = 1234, bossAI = true, player = [0, -4], boss = [0, 3], opponent = 'boss' } = {}) {
   const sim = {
     frame: 0, // every step
     activeFrame: 0, // steps not frozen by hit-stop (all combat timers use this)
@@ -18,7 +18,7 @@ export function createSim({ seed = 1234, bossAI = true, player = [0, -4], boss =
     bossAI,
     events: [],
     player: createPlayer(player[0], player[1]),
-    boss: createBoss(boss[0], boss[1]),
+    boss: createBoss(boss[0], boss[1], opponent),
     onDeathblow: performDeathblow,
     onJumpKick: performJumpKick,
   };
@@ -45,9 +45,9 @@ export function stepSim(sim, input) {
   resolvePlayerAttack(sim);
 
   const shareP = b.state === 'attack' ? 0.85 : 0.6;
-  if (p.pos.y < 1.2) separate(p, config.player.radius, b, config.boss.radius, shareP);
+  if (p.pos.y < 1.2) separate(p, config.player.radius, b, b.cfg.radius, shareP);
   collideWorld(p, config.player.radius);
-  collideWorld(b, config.boss.radius);
+  collideWorld(b, b.cfg.radius);
   return drain(sim);
 }
 

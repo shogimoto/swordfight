@@ -27,7 +27,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.35;
+renderer.toneMappingExposure = 1.6;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
@@ -35,8 +35,12 @@ const camera = new THREE.PerspectiveCamera(config.camera.fov, 1, 0.1, 200);
 buildArena(scene);
 
 const playerFig = createFigure({ robe: 0x5d6b70, trim: 0x2c2a26, scarf: 0xd8cdb4 });
-const bossFig = createFigure({ robe: 0x6a2a24, trim: 0xd8b25a, skin: 0xb8957a, scale: 1.1, hat: true });
-scene.add(playerFig.root, bossFig.root);
+const opponentFigs = {
+  boss: createFigure({ robe: 0x6a2a24, trim: 0xd8b25a, skin: 0xb8957a, scale: 1.1, hat: true }),
+  trainee: createFigure({ robe: 0x3f5a8c, trim: 0xe6e0d0, skin: 0xc9a888, scale: 1.0 }),
+};
+let bossFig = opponentFigs.boss;
+scene.add(playerFig.root, opponentFigs.boss.root, opponentFigs.trainee.root);
 const playerTrail = createTrail(scene, 0xcfe3ff);
 const bossTrail = createTrail(scene, 0xff7a5a);
 const sparks = createSparks(scene);
@@ -44,14 +48,21 @@ const rig = createCameraRig(camera);
 const hud = createHud(document.getElementById('hud'));
 const devices = createDevices(canvas);
 
-const state = { sim: null, paused: true, showFrames: params.has('frames'), tweakOpen: false, started: false, counts: {} };
+let savedOpponent = 'trainee';
+try { savedOpponent = localStorage.getItem('dojo-opponent') || 'trainee'; } catch { /* ignore */ }
+const state = { opponent: params.get('opponent') || savedOpponent, sim: null, paused: true, showFrames: params.has('frames'), tweakOpen: false, started: false, counts: {} };
 window.__dojo.renderer = renderer;
 window.__dojo.game = state;
 
-function newGame() {
-  state.sim = createSim({ seed: (Date.now() & 0xffff) | 1 });
+function newGame(opponent = state.opponent) {
+  state.opponent = config[opponent] ? opponent : 'boss';
+  try { localStorage.setItem('dojo-opponent', state.opponent); } catch { /* ignore */ }
+  state.sim = createSim({ seed: (Date.now() & 0xffff) | 1, opponent: state.opponent });
+  for (const [k, f] of Object.entries(opponentFigs)) f.root.visible = k === state.opponent;
+  bossFig = opponentFigs[state.opponent];
   rig.yaw = 0;
-  hud.showBanner('Duel', 1400);
+  hud.showBanner(state.opponent === 'trainee' ? 'Training' : 'Duel', 1400);
+  document.querySelectorAll('[data-opp]').forEach((b) => b.classList.toggle('sel', b.dataset.opp === state.opponent));
 }
 newGame();
 
@@ -68,7 +79,7 @@ function handleEvent(e) {
     case 'swing': sfx.swing(e.combo === 2); break;
     case 'bossMove':
       if (e.perilous) { sfx.perilous(); hud.perilous(Math.max(0.6, e.startup / 60)); }
-      else setTimeout(() => sfx.swing(e.move === 'overhead' || e.move === 'slashC'), Math.max(0, (config.boss.moves[e.move].startup - 6) * 16.7));
+      else setTimeout(() => sfx.swing(e.move === 'overhead' || e.move === 'slashC'), Math.max(0, (state.sim.boss.cfg.moves[e.move].startup - 6) * 16.7));
       break;
     case 'postureBreak': sfx.postureBreak(); sparks.burst('perfect', e.at); if (e.who === 'player') hud.showBanner('Posture broken', 900, 'red'); break;
     case 'deathblow': sfx.deathblow(); sparks.burst('death', e.at); hud.showBanner('Deathblow', 1600, 'red big'); break;
@@ -135,6 +146,12 @@ resize();
 const overlay = document.getElementById('overlay');
 const tweakRoot = document.getElementById('tweak');
 createTweakPanel(tweakRoot);
+function toggleTweak() {
+  state.tweakOpen = !state.tweakOpen;
+  tweakRoot.classList.toggle('open', state.tweakOpen);
+  if (state.tweakOpen) document.exitPointerLock?.(); else if (!state.paused) requestLock();
+}
+document.getElementById('tweak-btn').addEventListener('click', (e) => { e.stopPropagation(); toggleTweak(); });
 
 function setPaused(p) {
   state.paused = p;
@@ -144,22 +161,23 @@ function setPaused(p) {
 function requestLock() {
   try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch { /* headless */ }
 }
-overlay.addEventListener('click', () => { state.started = true; requestLock(); setPaused(false); });
+overlay.addEventListener('click', (e) => {
+  const opp = e.target.closest && e.target.closest('[data-opp]');
+  if (opp) newGame(opp.dataset.opp);
+  state.started = true; requestLock(); setPaused(false);
+});
 canvas.addEventListener('click', () => { if (!state.paused && document.pointerLockElement !== canvas && !state.tweakOpen) requestLock(); });
 document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement !== canvas && !state.tweakOpen && !devices.meta.usingPad && state.started) setPaused(true);
 });
 addEventListener('keydown', (e) => {
   if (e.target && e.target.tagName === 'INPUT') return;
-  if (e.code === 'Backquote' || e.code === 'F2') {
-    e.preventDefault();
-    state.tweakOpen = !state.tweakOpen;
-    tweakRoot.classList.toggle('open', state.tweakOpen);
-    if (state.tweakOpen) document.exitPointerLock?.(); else if (!state.paused) requestLock();
-  }
+  // Layout-independent: Tab and F2 match physical keys; backquote kept as an alternative.
+  if (e.code === 'Tab' || e.code === 'F2' || e.code === 'Backquote') { e.preventDefault(); toggleTweak(); }
   if (e.code === 'F3' || e.code === 'KeyT') { e.preventDefault(); state.showFrames = !state.showFrames; }
   if (e.code === 'KeyH') document.getElementById('help').classList.toggle('hidden');
   if (e.code === 'KeyP') setPaused(!state.paused);
+  if (state.paused && (e.code === 'Digit1' || e.code === 'Digit2')) newGame(e.code === 'Digit1' ? 'trainee' : 'boss');
 });
 addEventListener('gamepadconnected', () => { devices.meta.usingPad = true; });
 

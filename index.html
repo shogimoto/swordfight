@@ -10,17 +10,22 @@
 <canvas id="game"></canvas>
 <div id="hud"></div>
 <div id="tweak"></div>
+<button id="tweak-btn" title="Tweak config (Tab / F2)">⚙ Tweak</button>
 <div id="overlay">
   <div class="card">
     <h1>道場 <span>Dojo · duel arena</span></h1>
-    <p class="click">Click to fight</p>
+    <div class="opps">
+      <button data-opp="trainee"><b>1 · Training partner</b><span>Slow, telegraphed, few mix-ups. One deathblow.</span></button>
+      <button data-opp="boss"><b>2 · Kuroba Sōen</b><span>The phase-1 boss. Two deathblows.</span></button>
+    </div>
+    <p class="click">Pick an opponent · or click anywhere to continue</p>
     <div class="cols">
       <div><h3>Keyboard + mouse</h3>
-        <p><b>WASD</b> move · <b>Mouse</b> look<br><b>Left click</b> / J attack<br><b>Right click</b> / K deflect (hold to block)<br><b>Shift</b> / L dodge · <b>Space</b> jump<br><b>Ctrl</b> / C crouch · <b>Q</b> / middle click lock-on</p></div>
+        <p><b>WASD</b> move <i>(ZQSD on AZERTY: keys go by position)</i> · <b>Mouse</b> look<br><b>Left click</b> / J attack<br><b>Right click</b> / K deflect (hold to block)<br><b>Shift</b> / L dodge · <b>Space</b> jump<br><b>Ctrl</b> / C crouch · <b>Q</b> / middle click lock-on</p></div>
       <div><h3>Gamepad</h3>
         <p><b>RB/R1</b> attack · <b>LB/L1</b> deflect<br><b>B/Circle</b> dodge · <b>A/Cross</b> jump<br><b>R3</b> lock-on · <b>L3</b> crouch<br><b>Back</b> restart · <b>Start</b> pause</p></div>
     </div>
-    <p class="small"><b>R</b> restart · <b>T</b> frame-data overlay · <b>`</b> tweak config · <b>H</b> help · <b>Esc</b> pause</p>
+    <p class="small"><b>R</b> restart · <b>Esc</b> then <b>1</b>/<b>2</b> switch opponent · <b>T</b> frame-data overlay · <b>Tab</b> / <b>F2</b> tweak config · <b>H</b> help</p>
   </div>
 </div>
 <div id="help" class="hidden">

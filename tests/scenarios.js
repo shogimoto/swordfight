@@ -255,5 +255,33 @@ export function scenarios(api) {
     assert(turtle.perilous / turtle.total > open.perilous / open.total, `turtle ${turtle.perilous}/${turtle.total} vs open ${open.perilous}/${open.total}`);
   });
 
+  test('training partner: slower than the boss, deflectable, one deathblow wins, AI runs', () => {
+    const T = config.trainee, B = config.boss;
+    assert(T.moves.slashA.startup > B.moves.slashA.startup && T.moves.thrust.startup > B.moves.thrust.startup, 'startups should be longer');
+    const sim = createSim({ bossAI: false, player: [0, -1.1], boss: [0, 1.1], opponent: 'trainee' });
+    sim.boss.yaw = Math.PI;
+    forceBossString(sim, 'single', 'stop');
+    let H = -1;
+    const probe = createSim({ bossAI: false, player: [0, -1.1], boss: [0, 1.1], opponent: 'trainee' });
+    probe.boss.yaw = Math.PI;
+    forceBossString(probe, 'single', 'stop');
+    for (let i = 0; i < 200 && H < 0; i++) if (has(step(probe, idle()), 'playerHit')) H = i;
+    assert(H > 0, 'trainee never connected');
+    sim.boss.stats.posture = sim.boss.stats.maxPosture - 1;
+    const ev = run(sim, H + 1, (i) => (i === H - 3 ? press('deflect') : idle()));
+    assert(has(ev, 'perfectDeflect') && sim.boss.state === 'broken', 'deflect should break his posture');
+    const db = run(sim, 40, (i) => (i === 25 ? press('attack') : idle()));
+    assert(has(db, 'deathblow'), 'deathblow should start: ' + sim.player.state + '/' + sim.boss.state);
+    const end = run(sim, config.player.deathblow.frames + 40);
+    assert(has(end, 'bossDefeated'), 'one deathblow should finish the training partner');
+    const live = createSim({ seed: 3, opponent: 'trainee' });
+    const moves = new Set();
+    for (let i = 0; i < 4000; i++) {
+      live.player.stats.vitality = 100;
+      for (const e of stepSim(live, makeInput())) if (e.type === 'bossMove') moves.add(e.move);
+    }
+    assert(moves.size >= 3, 'trainee should attack with several moves: ' + [...moves]);
+  });
+
   return list;
 }
