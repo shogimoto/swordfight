@@ -1,0 +1,83 @@
+// Headless harness against the BUILT single file (dist/index.html):
+//  1. file size report (+ 2 MB budget check)
+//  2. no external requests, no console errors
+//  3. replay scenarios run inside the page against the shipped bundle (window.__dojo)
+//  4. device path smoke test (real key events -> sim) and a screenshot of the arena
+import { chromium } from 'playwright';
+import { statSync, mkdirSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dirname, resolve } from 'node:path';
+import { scenarios } from './scenarios.js';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const file = resolve(root, 'dist/index.html');
+const outDir = resolve(root, 'test-results');
+mkdirSync(outDir, { recursive: true });
+
+let failed = 0;
+const ok = (name) => console.log('  ok   ' + name);
+const fail = (name, msg) => { failed++; console.log('  FAIL ' + name + '\n       ' + msg); };
+
+const size = statSync(file).size;
+console.log(`dist/index.html: ${(size / 1024).toFixed(1)} KiB`);
+size < 2 * 1024 * 1024 ? ok('file size under 2 MB') : fail('file size under 2 MB', `${size} bytes`);
+
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const errors = [];
+const external = [];
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+page.on('pageerror', (e) => errors.push(String(e)));
+page.on('request', (r) => { if (!r.url().startsWith('file:') && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) external.push(r.url()); });
+
+await page.goto(pathToFileURL(file).href + '?defaults');
+await page.waitForFunction(() => window.__dojo && window.__dojo.game, null, { timeout: 15000 });
+
+// --- replay scenarios inside the page ---------------------------------------
+const results = await page.evaluate((src) => {
+  // eslint-disable-next-line no-eval
+  const define = (0, eval)('(' + src + ')');
+  return define(window.__dojo).map((t) => {
+    try { t.fn(); return { name: t.name, ok: true }; } catch (e) { return { name: t.name, ok: false, msg: String(e.message || e) }; }
+  });
+}, scenarios.toString());
+for (const r of results) (r.ok ? ok('[replay] ' + r.name) : fail('[replay] ' + r.name, r.msg));
+
+// --- live game smoke: real keyboard events through the device layer ----------
+await page.click('#overlay');
+await page.waitForTimeout(400);
+const f0 = await page.evaluate(() => window.__dojo.game.sim.frame);
+await page.keyboard.down('KeyW');
+await page.waitForTimeout(500);
+await page.keyboard.up('KeyW');
+// J = attack. The boss may be hitting us, so keep tapping until a swing goes out.
+let sawAttack = false;
+for (let i = 0; i < 20 && !sawAttack; i++) {
+  await page.keyboard.press('KeyJ');
+  await page.waitForTimeout(120);
+  sawAttack = await page.evaluate(() => (window.__dojo.game.counts.swing || 0) > 0);
+}
+const f1 = await page.evaluate(() => window.__dojo.game.sim.frame);
+f1 > f0 + 20 ? ok('live loop advances the simulation') : fail('live loop advances the simulation', `${f0} -> ${f1}`);
+sawAttack ? ok('keyboard J starts an attack through the device layer') : fail('keyboard attack', 'player never entered attack');
+await page.keyboard.press('KeyQ');
+await page.waitForTimeout(1500);
+const lock = await page.evaluate(() => window.__dojo.game.sim.player.lockOn);
+lock ? ok('Q locks on') : fail('Q locks on', 'lockOn false');
+await page.keyboard.press('KeyT');
+await page.waitForTimeout(300);
+await page.screenshot({ path: resolve(outDir, 'arena.png') });
+ok('screenshot -> test-results/arena.png');
+
+// renderer is drawing the scene
+const info = await page.evaluate(() => ({ calls: window.__dojo.renderer.info.render.calls, tris: window.__dojo.renderer.info.render.triangles }));
+info.calls > 20 && info.tris > 1000 ? ok(`renderer draws (${info.calls} calls, ${info.tris} tris)`) : fail('renderer draws', JSON.stringify(info));
+
+// --- errors & network --------------------------------------------------------
+external.length === 0 ? ok('no external requests') : fail('no external requests', external.join(', '));
+const realErrors = errors.filter((e) => !/pointer ?lock/i.test(e));
+realErrors.length === 0 ? ok('no console errors') : fail('no console errors', realErrors.join('\n       '));
+
+await browser.close();
+console.log(failed ? `${failed} failed` : 'all passed');
+process.exit(failed ? 1 : 0);

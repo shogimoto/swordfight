@@ -1,0 +1,172 @@
+// ============================================================================
+//  DOJO — tunable values. Every timing value is in SIMULATION FRAMES (60 Hz).
+//  1 frame = 16.7 ms.  6 frames = 100 ms.  30 frames = 0.5 s.  60 frames = 1 s.
+//  Speeds are metres per second, angles are degrees.
+//
+//  In the running game press ` (backquote) or F2 to open the tweak panel: changes
+//  apply instantly and "Copy JSON" gives you the edited values to paste back here.
+// ============================================================================
+
+export const config = {
+  input: {
+    bufferFrames: 8, // how long an attack/dodge/jump press is remembered while you are busy
+    deflectBufferFrames: 5, // same, for deflect (kept short so a buffered deflect isn't mistimed)
+    mouseSensitivity: 0.0025,
+    padLookSpeed: 3.2, // rad/s at full stick
+    padDeadzone: 0.18,
+  },
+
+  combat: {
+    hitstop: {
+      perfectDeflect: 7,
+      block: 3,
+      hitPlayer: 6,
+      hitBoss: 4,
+      postureBreak: 14,
+      deathblow: 16,
+      mikiri: 12,
+      jumpKick: 8,
+    },
+    // Perfect deflect: attacker takes the move's deflectPosture, defender takes this fraction of postureDmg.
+    perfectDeflectSelfPosture: 0.2,
+    // Plain block (outside the perfect window): defender takes this fraction of postureDmg.
+    blockSelfPosture: 1.0,
+    // Clean hit on the player: posture damage as a fraction of postureDmg (plus vitality damage).
+    hitSelfPosture: 0.5,
+    guardArc: 140, // you can only guard attacks coming from within this frontal arc
+    shake: { perfectDeflect: 0.08, block: 0.04, hit: 0.18, postureBreak: 0.25, deathblow: 0.35 },
+  },
+
+  player: {
+    radius: 0.4,
+    maxVitality: 100,
+    maxPosture: 100,
+    moveSpeed: 5.0,
+    lockedMoveSpeed: 3.8,
+    guardMoveSpeed: 1.6,
+    crouchSpeed: 2.0,
+    turnRate: 720, // deg/s
+    postureRegen: {
+      delay: 45, // frames after taking posture damage before regen starts
+      perSecond: 14, // at full vitality
+      lowVitalityMult: 0.25, // regen multiplier at 0 vitality (lerps to 1.0 at full)
+      guardMult: 1.75, // regen multiplier while holding guard
+    },
+    deflect: {
+      perfectWindow: 10, // frames at the start of a guard press that count as a PERFECT deflect
+      spamWindow: 24, // re-pressing within this many frames of the last press...
+      spamPenalty: 3, // ...shrinks the next perfect window by this many frames (stacks)
+      minWindow: 3,
+      penaltyDecay: 40, // frames without pressing to fully forgive spam
+      cancelAttackFrom: 0, // deflect can cancel your own attack recovery from this recovery frame
+    },
+    blockstun: 12,
+    perfectDeflectStun: 6,
+    hitstun: 24,
+    guardBreakStun: 75,
+    recoilStun: 34, // when the boss deflects your attack
+    dodge: {
+      frames: 22,
+      speed: 8.5,
+      invulnFrom: 2,
+      invulnTo: 11,
+      forwardDot: 0.6, // how directly at the boss a step must be to count as "forward" (mikiri)
+    },
+    mikiri: {
+      window: 14, // a forward step's first N frames convert a perilous thrust into a mikiri counter
+      postureDmg: 55,
+      frames: 48,
+    },
+    jump: {
+      velocity: 7.2,
+      gravity: 22,
+      airControl: 0.6,
+      landingLag: 5,
+    },
+    jumpKick: {
+      window: 34, // frames after hopping a sweep during which pressing jump again kicks the boss
+      range: 3.6,
+      postureDmg: 40,
+      bounce: 5.5,
+    },
+    attacks: [
+      // startup/active/recovery in frames. chainFrom: first frame (counted from attack start) where the next hit can start.
+      { startup: 7, active: 4, recovery: 15, chainFrom: 13, range: 2.3, arc: 110, damage: 7, postureDmg: 7, lunge: 2.4 },
+      { startup: 8, active: 4, recovery: 15, chainFrom: 14, range: 2.3, arc: 110, damage: 7, postureDmg: 7, lunge: 2.4 },
+      { startup: 11, active: 5, recovery: 24, chainFrom: 99, range: 2.5, arc: 120, damage: 11, postureDmg: 11, lunge: 3.2 },
+    ],
+    deathblow: { range: 3.0, frames: 72 },
+  },
+
+  boss: {
+    radius: 0.5,
+    maxVitality: 220,
+    maxPosture: 140,
+    walkSpeed: 2.6,
+    runSpeed: 5.4,
+    strafeSpeed: 1.9,
+    turnRate: 300, // deg/s when not attacking
+    postureRegen: { delay: 50, perSecond: 11, lowVitalityMult: 0.2, guardMult: 1.0 },
+    blockPostureMult: 0.55, // posture the boss takes when he blocks your hit (fraction of your postureDmg)
+    deflectAfterBlocks: 4, // after this many consecutive blocked hits he deflects the next one and counters
+    spamPunish: { windowFrames: 90, presses: 6 }, // this many attack presses inside the window -> instant deflect + counter
+    hitstun: 16,
+    armorWhileAttacking: true, // your hits damage him mid-string but don't interrupt
+    brokenFrames: 200, // deathblow window after posture break
+    brokenRecoverPosture: 0.5,
+    staggerFrames: 46, // after mikiri / jump-kick
+    deathblowsToKill: 2,
+    ai: {
+      thinkEvery: 10,
+      closeRange: 2.8,
+      midRange: 6.0,
+      attackChance: 0.38, // per think when a string is available
+      strafeFrames: [40, 90],
+      afterStringRest: [18, 46],
+      turtleWindow: 150, // look-back frames for turtling
+      turtleRatio: 0.65, // fraction of that window spent guarding near him counts as turtling
+      turtlePerilousMult: 3.0,
+      afterHitRetaliate: 0.6, // chance to answer immediately after hitstun
+    },
+    // Individual moves. lunge = m/s forward during startup+active. track = deg/s turning toward you during startup.
+    moves: {
+      slashA:   { startup: 20, active: 5, recovery: 22, link: 6,  range: 2.7, arc: 120, damage: 14, postureDmg: 18, deflectPosture: 12, lunge: 2.0, track: 260 },
+      slashB:   { startup: 14, active: 5, recovery: 24, link: 6,  range: 2.7, arc: 120, damage: 14, postureDmg: 18, deflectPosture: 12, lunge: 2.4, track: 220 },
+      slashC:   { startup: 24, active: 6, recovery: 34, link: 8,  range: 3.0, arc: 130, damage: 20, postureDmg: 26, deflectPosture: 18, lunge: 3.0, track: 180 },
+      lunge:    { startup: 26, active: 6, recovery: 26, link: 6,  range: 3.0, arc: 90,  damage: 18, postureDmg: 22, deflectPosture: 14, lunge: 9.0, track: 200 },
+      rising:   { startup: 12, active: 5, recovery: 28, link: 6,  range: 2.6, arc: 110, damage: 14, postureDmg: 20, deflectPosture: 14, lunge: 1.5, track: 240 },
+      overhead: { startup: 34, active: 6, recovery: 30, link: 8,  range: 2.9, arc: 70,  damage: 24, postureDmg: 34, deflectPosture: 22, lunge: 2.2, track: 150 },
+      quick:    { startup: 9,  active: 4, recovery: 26, link: 6,  range: 2.6, arc: 120, damage: 12, postureDmg: 16, deflectPosture: 10, lunge: 2.5, track: 300 },
+      thrust:   { startup: 34, active: 7, recovery: 40, link: 10, range: 3.6, arc: 50,  damage: 30, postureDmg: 30, deflectPosture: 18, lunge: 7.5, track: 160, perilous: 'thrust' },
+      sweep:    { startup: 30, active: 7, recovery: 40, link: 10, range: 3.3, arc: 200, damage: 28, postureDmg: 0,  deflectPosture: 0,  lunge: 2.0, track: 120, perilous: 'sweep', clearHeight: 0.45 },
+    },
+    // Attack strings. branchAfter: index of the move after which the AI may pick a mix-up.
+    strings: {
+      flurry:   { moves: ['slashA', 'slashB'], branch: [['slashC', 3], ['thrust', 1.2], ['stop', 1]], range: [0, 3.6], weight: 3 },
+      lungeCut: { moves: ['lunge', 'slashB'], branch: [['sweep', 1.2], ['stop', 2]], range: [3.6, 8.5], weight: 2.5 },
+      cleave:   { moves: ['overhead', 'rising'], branch: [['thrust', 1], ['slashA', 1], ['stop', 1.5]], range: [0, 3.4], weight: 2 },
+      thrust:   { moves: ['thrust'], range: [2.5, 7.0], weight: 1, perilous: true },
+      sweep:    { moves: ['sweep'], range: [0, 3.2], weight: 1, perilous: true },
+      counter:  { moves: ['quick', 'slashB'], range: [0, 99], weight: 0 }, // used after he deflects you
+    },
+  },
+
+  arena: {
+    radius: 16,
+    pillars: [
+      [7, 7], [-7, 7], [7, -7], [-7, -7],
+    ],
+    pillarRadius: 0.55,
+  },
+
+  camera: {
+    distance: 4.2,
+    height: 1.7,
+    lockDistance: 5.0,
+    lockHeight: 2.0,
+    fov: 60,
+    shoulder: 0.85, // metres the camera sits to the right of the player
+    lockOnRange: 18,
+    followLerp: 10,
+  },
+};

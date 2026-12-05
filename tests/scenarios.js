@@ -1,0 +1,259 @@
+// Deterministic replay scenarios. This function must stay SELF-CONTAINED (no imports, no outer
+// variables): the browser harness serialises it with toString() and runs it against the
+// shipped build's window.__dojo API, and the Node runner runs it against src/ directly.
+export function scenarios(api) {
+  const { config, createSim, stepSim, makeInput, forceBossString } = api;
+  const W = config.player.deflect.perfectWindow;
+
+  function assert(cond, msg) { if (!cond) throw new Error(msg); }
+  function near(a, b, eps = 0.01) { return Math.abs(a - b) <= eps; }
+  const idle = () => makeInput();
+  const press = (a, extra = {}) => makeInput({ ...extra, pressed: { [a]: true }, held: a === 'deflect' ? { deflect: true } : {} });
+  const holdDeflect = () => makeInput({ held: { deflect: true } });
+
+  // Duel setup: AI off, fighters facing each other `gap` metres apart along Z.
+  function duel(gap = 2.2) {
+    const sim = createSim({ bossAI: false, player: [0, -gap / 2], boss: [0, gap / 2] });
+    sim.player.yaw = 0;
+    sim.boss.yaw = Math.PI;
+    return sim;
+  }
+  function step(sim, input) {
+    return stepSim(sim, input).map((e) => ({ ...e, frame: sim.frame }));
+  }
+  function run(sim, n, fn) {
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(...step(sim, fn ? fn(i, sim) : idle()));
+    return out;
+  }
+  const has = (events, type) => events.some((e) => e.type === type);
+
+  // Frame index (0-based step count after the string starts) on which the boss's first hit connects.
+  function hitFrame(stringName, gap = 2.2, branch = 'stop') {
+    const sim = duel(gap);
+    forceBossString(sim, stringName, branch);
+    for (let i = 0; i < 300; i++) {
+      const ev = step(sim, idle());
+      if (has(ev, 'playerHit')) return i;
+    }
+    throw new Error('boss never connected with ' + stringName);
+  }
+
+  // Press deflect `k` frames before hit frame H and keep holding.
+  function deflectAt(stringName, k, { tap = false, gap = 2.2 } = {}) {
+    const H = hitFrame(stringName, gap);
+    const sim = duel(gap);
+    forceBossString(sim, stringName, 'stop');
+    const ev = run(sim, H + 1, (i) => (i === H - k ? press('deflect') : i > H - k && !tap ? holdDeflect() : idle()));
+    return { sim, ev, H };
+  }
+
+  const list = [];
+  const test = (name, fn) => list.push({ name, fn });
+
+  test('perfect deflect: every frame inside the window is perfect, the next one is a block', () => {
+    for (let k = 0; k < W + 3; k++) {
+      const { sim, ev } = deflectAt('flurry', k);
+      const m = config.boss.moves.slashA;
+      if (k < W) {
+        assert(has(ev, 'perfectDeflect'), `k=${k}: expected perfect deflect`);
+        assert(near(sim.boss.stats.posture, m.deflectPosture), `k=${k}: boss posture ${sim.boss.stats.posture} != ${m.deflectPosture}`);
+        assert(near(sim.player.stats.posture, m.postureDmg * config.combat.perfectDeflectSelfPosture), `k=${k}: player posture`);
+      } else {
+        assert(has(ev, 'block') && !has(ev, 'perfectDeflect'), `k=${k}: expected plain block`);
+        assert(near(sim.boss.stats.posture, 0), `k=${k}: boss posture should be untouched on a block`);
+        assert(near(sim.player.stats.posture, m.postureDmg * config.combat.blockSelfPosture), `k=${k}: block chip`);
+      }
+      assert(sim.player.stats.vitality === config.player.maxVitality, `k=${k}: guarded hit must not cost vitality`);
+    }
+  });
+
+  test('tapping deflect (1-frame press) still gives the whole perfect window', () => {
+    const { ev } = deflectAt('flurry', W - 1, { tap: true });
+    assert(has(ev, 'perfectDeflect'), 'tap at the edge of the window should be perfect');
+    const late = deflectAt('flurry', W + 4, { tap: true });
+    assert(has(late.ev, 'playerHit'), 'a tap released long before the hit should not guard');
+  });
+
+  test('no guard: clean hit costs vitality and causes hitstun', () => {
+    const H = hitFrame('flurry');
+    const sim = duel();
+    forceBossString(sim, 'flurry', 'stop');
+    run(sim, H + 1);
+    assert(sim.player.stats.vitality === config.player.maxVitality - config.boss.moves.slashA.damage, 'vitality');
+    assert(sim.player.state === 'hitstun', 'state ' + sim.player.state);
+  });
+
+  test('deflect spam shrinks the perfect window', () => {
+    const H = hitFrame('flurry');
+    const k = W - 1, lead = 30;
+    const sim = duel();
+    // press once 12 frames before the "real" press, then press again at the old window edge
+    const ev = run(sim, lead + H + 1, (i) => {
+      if (i === lead) forceBossString(sim, 'flurry', 'stop');
+      if (i === lead + H - k - 12 || i === lead + H - k) return press('deflect');
+      return i > lead + H - k ? holdDeflect() : idle();
+    });
+    const expectW = Math.max(config.player.deflect.minWindow, W - config.player.deflect.spamPenalty);
+    assert(sim.player.perfectWindowNow === expectW, 'window ' + sim.player.perfectWindowNow);
+    assert(has(ev, 'block') && !has(ev, 'perfectDeflect'), 'spammed press at the old window edge should only block: ' + ev.map((e) => e.type));
+  });
+
+  test('hit-stop freezes both fighters for the configured frames', () => {
+    const { sim, H } = deflectAt('flurry', 2);
+    const bt = sim.boss.t, af = sim.activeFrame;
+    const n = config.combat.hitstop.perfectDeflect;
+    run(sim, n, () => holdDeflect());
+    assert(sim.boss.t === bt && sim.activeFrame === af, `frozen during hit-stop (boss.t ${bt}->${sim.boss.t})`);
+    run(sim, 1, () => holdDeflect());
+    assert(sim.boss.t === bt + 1, 'resumes after hit-stop');
+    assert(H > 0);
+  });
+
+  test('perilous thrust: guard-held block fails, perfect deflect works', () => {
+    const late = deflectAt('thrust', W + 10, { gap: 3.4 });
+    assert(has(late.ev, 'playerHit'), 'thrust must go through a plain block');
+    const ok = deflectAt('thrust', 2, { gap: 3.4 });
+    assert(has(ok.ev, 'perfectDeflect'), 'thrust can be perfect-deflected');
+  });
+
+  test('mikiri: forward step into the thrust counters it; back step does not', () => {
+    const gap = 3.4;
+    const H = hitFrame('thrust', gap);
+    for (const lead of [1, 3, 6]) {
+      const sim = duel(gap);
+      forceBossString(sim, 'thrust', 'stop');
+      const ev = run(sim, H + 2, (i) => (i === H - lead ? press('dodge', { moveY: 1 }) : idle()));
+      assert(has(ev, 'mikiri'), `lead ${lead}: expected mikiri`);
+      assert(near(sim.boss.stats.posture, config.player.mikiri.postureDmg), 'mikiri posture damage');
+      assert(sim.boss.state === 'stagger', 'boss staggered: ' + sim.boss.state);
+    }
+    const sim = duel(gap);
+    forceBossString(sim, 'thrust', 'stop');
+    const ev = run(sim, H + 2, (i) => (i === H - 3 ? press('dodge', { moveY: -1 }) : idle()));
+    assert(!has(ev, 'mikiri'), 'back step must not mikiri');
+  });
+
+  test('perilous sweep: jump clears it, a second jump kicks; guarding gets you hit', () => {
+    const gap = 2.4;
+    const H = hitFrame('sweep', gap);
+    const sim = duel(gap);
+    forceBossString(sim, 'sweep', 'stop');
+    const ev = run(sim, H + 12, (i) => (i === H - 6 ? press('jump') : i === H + 8 ? press('jump') : idle()));
+    assert(has(ev, 'sweepDodged') && !has(ev, 'playerHit'), 'jump should clear the sweep');
+    assert(has(ev, 'jumpKick'), 'second jump should kick');
+    assert(near(sim.boss.stats.posture, config.player.jumpKick.postureDmg), 'kick posture');
+    const g = deflectAt('sweep', 3, { gap });
+    assert(has(g.ev, 'playerHit'), 'sweep is unblockable');
+  });
+
+  test('posture break -> deathblow -> phase 2 -> second deathblow kills', () => {
+    const sim = duel();
+    for (let round = 1; round <= 2; round++) {
+      const H = hitFrame('flurry');
+      sim.boss.stats.posture = sim.boss.stats.maxPosture - 1;
+      sim.player.pos = { x: 0, y: 0, z: -1.1 }; sim.boss.pos = { x: 0, y: 0, z: 1.1 };
+      sim.player.yaw = 0; sim.boss.yaw = Math.PI; sim.player.state = 'free';
+      forceBossString(sim, 'flurry', 'stop');
+      const ev = run(sim, H + 1, (i) => (i === H - 2 ? press('deflect') : idle()));
+      assert(has(ev, 'postureBreak') && sim.boss.state === 'broken', `round ${round}: posture should break (${sim.boss.state})`);
+      const ev2 = run(sim, 30, (i) => (i === 20 ? press('attack') : idle()));
+      assert(has(ev2, 'deathblow'), `round ${round}: deathblow`);
+      const ev3 = run(sim, config.player.deathblow.frames + 30);
+      assert(sim.boss.deathblows === round, 'deathblow count');
+      if (round === 1) { assert(has(ev3, 'phase') && sim.boss.phase === 2, 'phase 2'); run(sim, 120); }
+      else assert(has(ev3, 'bossDefeated') && sim.boss.state === 'dead', 'boss dead');
+    }
+  });
+
+  test('vitality at zero also opens a deathblow', () => {
+    const sim = duel();
+    sim.boss.stats.vitality = 1;
+    sim.boss.state = 'stagger'; sim.boss.stun = 60;
+    const ev = run(sim, 30, (i) => (i === 0 ? press('attack') : idle()));
+    assert(has(ev, 'bossHit') && sim.boss.state === 'broken', 'state ' + sim.boss.state);
+  });
+
+  test('input buffer: attack pressed during a dodge fires when the dodge ends, if within the buffer', () => {
+    const D = config.player.dodge.frames, B = config.input.bufferFrames;
+    for (const [early, expect] of [[B - 2, true], [B + 4, false]]) {
+      const sim = duel(6);
+      const ev = run(sim, D + 4, (i) => (i === 0 ? press('dodge', { moveX: 1 }) : i === D - early ? press('attack') : idle()));
+      const swing = ev.find((e) => e.type === 'swing');
+      if (expect) assert(swing && swing.frame === D + 1, `buffered attack should start the frame the dodge ends (got ${swing && swing.frame})`);
+      else assert(!swing, 'stale press must be dropped');
+    }
+  });
+
+  test('input buffer: attack chain links inside the chain window', () => {
+    const sim = duel(6);
+    const a0 = config.player.attacks[0];
+    const ev = run(sim, 40, (i) => (i === 0 || i === a0.chainFrom - 3 ? press('attack') : idle()));
+    const swings = ev.filter((e) => e.type === 'swing');
+    assert(swings.length === 2 && swings[1].combo === 1, 'second press should chain into hit 2');
+  });
+
+  test('boss punishes attack spam with a deflect + counter', () => {
+    const sim = duel(2.0);
+    const ev = run(sim, 240, (i) => (i % 5 === 0 ? press('attack') : idle()));
+    assert(has(ev, 'bossBlock'), 'boss should block');
+    assert(has(ev, 'bossDeflect'), 'boss should deflect spam');
+    assert(ev.some((e) => e.type === 'bossMove' && e.move === 'quick'), 'counter string should start');
+  });
+
+  test('posture regenerates faster at high vitality', () => {
+    const a = createSim({ bossAI: false, player: [0, -10], boss: [0, 10] });
+    const b = createSim({ bossAI: false, player: [0, -10], boss: [0, 10] });
+    a.player.stats.posture = b.player.stats.posture = 60;
+    b.player.stats.vitality = 20;
+    run(a, 180); run(b, 180);
+    assert(a.player.stats.posture < b.player.stats.posture - 5, `high vit ${a.player.stats.posture} vs low ${b.player.stats.posture}`);
+  });
+
+  test('determinism: same seed + same inputs = identical state', () => {
+    function replay() {
+      const sim = createSim({ seed: 99 });
+      let s = 7;
+      const rnd = () => ((s = (s * 1103515245 + 12345) >>> 0) / 4294967296);
+      const hashes = [];
+      for (let i = 0; i < 3000; i++) {
+        const r = rnd();
+        const inp = makeInput({ moveX: rnd() * 2 - 1, moveY: rnd() * 2 - 1, camYaw: 0.3 });
+        if (r < 0.04) inp.pressed.attack = true;
+        else if (r < 0.08) { inp.pressed.deflect = true; inp.held.deflect = true; }
+        else if (r < 0.1) inp.pressed.dodge = true;
+        else if (r < 0.11) inp.pressed.jump = true;
+        if (i === 5) inp.pressed.lockon = true;
+        sim.player.stats.vitality = 100; // keep the fight going
+        stepSim(sim, inp);
+        if (i % 500 === 0) hashes.push(api.hashSim(sim));
+      }
+      hashes.push(api.hashSim(sim));
+      return hashes.join('|');
+    }
+    const h1 = replay(), h2 = replay();
+    assert(h1 === h2, 'replays diverged');
+  });
+
+  test('boss AI: uses several strings and perilous attacks; turtling raises perilous rate', () => {
+    function fight(guard) {
+      const sim = createSim({ seed: 5, player: [0, -2], boss: [0, 2] });
+      const moves = {};
+      let perilous = 0, nan = false;
+      for (let i = 0; i < 6000; i++) {
+        sim.player.stats.vitality = 100; sim.player.stats.posture = 0;
+        const inp = makeInput({ held: { deflect: guard }, pressed: { lockon: i === 1, deflect: guard && i % 60 === 0 } });
+        for (const e of stepSim(sim, inp)) if (e.type === 'bossMove') { moves[e.move] = (moves[e.move] || 0) + 1; if (e.perilous) perilous++; }
+        if (!Number.isFinite(sim.boss.pos.x + sim.player.pos.x)) nan = true;
+      }
+      return { moves, perilous, nan, total: Object.values(moves).reduce((a, b) => a + b, 0) };
+    }
+    const open = fight(false), turtle = fight(true);
+    assert(!open.nan && !turtle.nan, 'NaN in positions');
+    assert(Object.keys(open.moves).length >= 5, 'variety: ' + JSON.stringify(open.moves));
+    assert(open.perilous > 0, 'should use perilous attacks');
+    assert(turtle.perilous / turtle.total > open.perilous / open.total, `turtle ${turtle.perilous}/${turtle.total} vs open ${open.perilous}/${open.total}`);
+  });
+
+  return list;
+}

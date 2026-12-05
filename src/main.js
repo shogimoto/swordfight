@@ -1,0 +1,167 @@
+// Boot: wires the deterministic simulation (core/, combat/, ai/) to rendering, audio and devices.
+import * as THREE from 'three';
+import { config } from './config.js';
+import { createSim, stepSim, forceBossString, hashSim } from './core/sim.js';
+import { makeInput } from './core/inputFrame.js';
+import { createLoop } from './core/loop.js';
+import { createDevices } from './core/devices.js';
+import { buildArena } from './world/arena.js';
+import { createFigure, posePlayer, poseBoss, bladeWorld } from './fx/characters.js';
+import { createTrail } from './fx/trail.js';
+import { createSparks } from './fx/sparks.js';
+import { createCameraRig } from './fx/camera.js';
+import { createHud } from './fx/hud.js';
+import { initAudio, sfx } from './fx/audio.js';
+import { createTweakPanel, loadOverrides } from './ui/tweak.js';
+import { lerp, wrapAngle } from './core/math.js';
+
+// Test/automation API: the headless harness drives the pure simulation through this.
+window.__dojo = { config, createSim, stepSim, forceBossString, hashSim, makeInput };
+
+const params = new URLSearchParams(location.search);
+if (!params.has('defaults')) loadOverrides();
+
+const canvas = document.getElementById('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.35;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(config.camera.fov, 1, 0.1, 200);
+buildArena(scene);
+
+const playerFig = createFigure({ robe: 0x5d6b70, trim: 0x2c2a26, scarf: 0xd8cdb4 });
+const bossFig = createFigure({ robe: 0x6a2a24, trim: 0xd8b25a, skin: 0xb8957a, scale: 1.1, hat: true });
+scene.add(playerFig.root, bossFig.root);
+const playerTrail = createTrail(scene, 0xcfe3ff);
+const bossTrail = createTrail(scene, 0xff7a5a);
+const sparks = createSparks(scene);
+const rig = createCameraRig(camera);
+const hud = createHud(document.getElementById('hud'));
+const devices = createDevices(canvas);
+
+const state = { sim: null, paused: true, showFrames: params.has('frames'), tweakOpen: false, started: false, counts: {} };
+window.__dojo.renderer = renderer;
+window.__dojo.game = state;
+
+function newGame() {
+  state.sim = createSim({ seed: (Date.now() & 0xffff) | 1 });
+  rig.yaw = 0;
+  hud.showBanner('Duel', 1400);
+}
+newGame();
+
+// ---- events -> fx/audio ----------------------------------------------------
+const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
+function handleEvent(e) {
+  state.counts[e.type] = (state.counts[e.type] || 0) + 1;
+  if (e.shake) rig.addShake(e.shake);
+  switch (e.type) {
+    case 'perfectDeflect': sfx.perfect(); sparks.burst('perfect', e.at); break;
+    case 'block': case 'bossBlock': sfx.block(); sparks.burst('block', e.at); break;
+    case 'bossDeflect': sfx.perfect(); sparks.burst('perfect', e.at); break;
+    case 'playerHit': case 'bossHit': sfx.hit(); sparks.burst('hit', e.at); break;
+    case 'swing': sfx.swing(e.combo === 2); break;
+    case 'bossMove':
+      if (e.perilous) { sfx.perilous(); hud.perilous(Math.max(0.6, e.startup / 60)); }
+      else setTimeout(() => sfx.swing(e.move === 'overhead' || e.move === 'slashC'), Math.max(0, (config.boss.moves[e.move].startup - 6) * 16.7));
+      break;
+    case 'postureBreak': sfx.postureBreak(); sparks.burst('perfect', e.at); if (e.who === 'player') hud.showBanner('Posture broken', 900, 'red'); break;
+    case 'deathblow': sfx.deathblow(); sparks.burst('death', e.at); hud.showBanner('Deathblow', 1600, 'red big'); break;
+    case 'mikiri': sfx.mikiri(); sparks.burst('dust', e.at); hud.showBanner('Mikiri counter', 900); break;
+    case 'jumpKick': sfx.kick(); sparks.burst('dust', e.at); break;
+    case 'sweepDodged': sparks.burst('dust', { ...e.at, y: 0.1 }); break;
+    case 'dodge': sfx.step(); break;
+    case 'land': sfx.step(); break;
+    case 'lockon': sfx.lock(); break;
+    case 'phase': hud.showBanner('Phase 1 cleared — he rises again (phase 2 arrives in Milestone 2)', 3500); break;
+    case 'bossDefeated': hud.showBanner('Victory · press R to duel again', 6000, 'big'); break;
+    case 'playerDied': sfx.death(); hud.showBanner('死 · press R / Back to retry', 6000, 'red big'); break;
+  }
+}
+
+// ---- loop ------------------------------------------------------------------
+const loop = createLoop({
+  step() {
+    if (devices.meta.restart) { devices.meta.restart = false; newGame(); }
+    if (devices.meta.pause) { devices.meta.pause = false; setPaused(!state.paused); }
+    if (state.paused) return;
+    const input = devices.sample(rig.yaw);
+    const events = stepSim(state.sim, input);
+    for (const e of events) handleEvent(e);
+  },
+  render(alpha, dt) {
+    const sim = state.sim, p = sim.player, b = sim.boss;
+    const a = sim.hitstop > 0 ? 1 : alpha;
+    const lerpBody = (fig, body) => {
+      fig.root.position.set(lerp(body.prev.x, body.pos.x, a), lerp(body.prev.y, body.pos.y, a), lerp(body.prev.z, body.pos.z, a));
+      fig.root.rotation.y = body.prev.yaw + wrapAngle(body.yaw - body.prev.yaw) * a;
+    };
+    lerpBody(playerFig, p);
+    lerpBody(bossFig, b);
+    const pp = posePlayer(playerFig, p);
+    const bp = poseBoss(bossFig, b);
+    bossFig.bladeMat.emissive.setRGB(bp.glow * 0.9, bp.glow * 0.75, bp.glow * 0.5);
+    bladeWorld(playerFig, tmpA, tmpB); playerTrail.push(tmpA, tmpB, pp.trail);
+    bladeWorld(bossFig, tmpA, tmpB); bossTrail.push(tmpA, tmpB, bp.trail);
+    sparks.update(dt);
+
+    const look = state.paused ? { yaw: 0, pitch: 0 } : devices.look(dt);
+    rig.update(dt, look, playerFig.root.position, bossFig.root.position, p.lockOn);
+    renderer.render(scene, camera);
+    hud.update(sim, project, state.showFrames);
+  },
+});
+
+const proj = new THREE.Vector3();
+function project(x, y, z) {
+  proj.set(x, y, z).project(camera);
+  return { x: (proj.x * 0.5 + 0.5) * innerWidth, y: (-proj.y * 0.5 + 0.5) * innerHeight, visible: proj.z < 1 && proj.z > -1 };
+}
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+// ---- overlay / pause / pointer lock ----------------------------------------
+const overlay = document.getElementById('overlay');
+const tweakRoot = document.getElementById('tweak');
+createTweakPanel(tweakRoot);
+
+function setPaused(p) {
+  state.paused = p;
+  overlay.classList.toggle('hidden', !p);
+  if (!p) { initAudio(); }
+}
+function requestLock() {
+  try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch { /* headless */ }
+}
+overlay.addEventListener('click', () => { state.started = true; requestLock(); setPaused(false); });
+canvas.addEventListener('click', () => { if (!state.paused && document.pointerLockElement !== canvas && !state.tweakOpen) requestLock(); });
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement !== canvas && !state.tweakOpen && !devices.meta.usingPad && state.started) setPaused(true);
+});
+addEventListener('keydown', (e) => {
+  if (e.target && e.target.tagName === 'INPUT') return;
+  if (e.code === 'Backquote' || e.code === 'F2') {
+    e.preventDefault();
+    state.tweakOpen = !state.tweakOpen;
+    tweakRoot.classList.toggle('open', state.tweakOpen);
+    if (state.tweakOpen) document.exitPointerLock?.(); else if (!state.paused) requestLock();
+  }
+  if (e.code === 'F3' || e.code === 'KeyT') { e.preventDefault(); state.showFrames = !state.showFrames; }
+  if (e.code === 'KeyH') document.getElementById('help').classList.toggle('hidden');
+  if (e.code === 'KeyP') setPaused(!state.paused);
+});
+addEventListener('gamepadconnected', () => { devices.meta.usingPad = true; });
+
+if (params.has('autostart')) setPaused(false);
+loop.start();
