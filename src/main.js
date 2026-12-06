@@ -142,8 +142,9 @@ function handleEvent(e) {
   if (e.shake) rig.addShake(e.shake);
   switch (e.type) {
     case 'perfectDeflect': devices.rumble(0.35, 70); sfx.perfect(); sparks.burst('perfect', e.at); screenFx.flash(0.35, '#fff6e0'); break;
-    case 'block': case 'bossBlock': if (e.type === 'block') devices.rumble(0.2, 60); sfx.block(); sparks.burst('block', e.at); break;
-    case 'bossDeflect': sfx.perfect(); sparks.burst('perfect', e.at); break;
+    case 'block': devices.rumble(0.2, 60); sfx.block(); sparks.burst('block', e.at); break; // you block
+    case 'bossBlock': sfx.enemyBlock(e.kind === 'spear'); sparks.burst('block', e.at); break; // your hit is blocked
+    case 'bossDeflect': sfx.enemyDeflect(e.kind === 'spear'); sparks.burst('perfect', e.at); break; // he/she deflects YOU
     case 'playerHit': devices.rumble(0.8, 160); sfx.hit(); sparks.burst('hit', e.at); screenFx.hitPulse(e.perilous ? 1.2 : 1); break;
     case 'bossHit': {
       sfx.hit(); sparks.burst('hit', e.at);

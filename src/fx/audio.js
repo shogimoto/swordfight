@@ -105,6 +105,22 @@ export const sfx = {
     partials([[620, 1, 1], [1150, 0.6, 0.7], [1730, 0.3, 0.5]], 0.28, 0.25);
     burst({ dur: 0.08, gain: 0.6, type: 'bandpass', freq: 900, q: 0.8 });
   },
+  // The ENEMY blocks your hit: your blade glances off. Duller, lower and scraping, so it never
+  // sounds like your own block. wood = her spear shaft (a hollow knock instead of a metal ring).
+  enemyBlock(wood = false) {
+    if (!ctx) return;
+    burst({ dur: 0.16, gain: 0.55, type: 'bandpass', freq: 1400, q: 1.2, sweepTo: 500 }); // scrape off the edge
+    if (wood) { tone(240, 170, 0.12, 0.55, 'triangle'); burst({ dur: 0.07, gain: 0.5, type: 'lowpass', freq: 1100 }); }
+    else partials([[410, 1, 1], [760, 0.5, 0.6]], 0.16, 0.2);
+  },
+  // The ENEMY deflects you and counters: a short hard ring plus the rebound, not your perfect chime.
+  enemyDeflect(wood = false) {
+    if (!ctx) return;
+    burst({ dur: 0.05, gain: 0.7, type: 'highpass', freq: 2000 });
+    if (wood) { tone(300, 200, 0.16, 0.6, 'triangle'); burst({ dur: 0.09, gain: 0.55, type: 'lowpass', freq: 1300 }); }
+    else partials([[980, 1, 1], [1640, 0.5, 0.7]], 0.35, 0.2);
+    burst({ dur: 0.2, gain: 0.35, type: 'bandpass', freq: 1800, q: 1.4, sweepTo: 600, when: 0.04 });
+  },
   swing(heavy = false) {
     if (!ctx) return;
     burst({ dur: heavy ? 0.22 : 0.14, gain: heavy ? 0.35 : 0.22, type: 'bandpass', freq: 500, q: 1.5, sweepTo: 2400 });

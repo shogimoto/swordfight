@@ -163,7 +163,7 @@ function blocked(sim, p, b, a) {
       addPosture(p.stats, a.postureDmg * 1.5 * sim.mods.playerPostureTakenMult, config.player.postureRegen);
       setState(p, 'recoil', config.player.recoilStun);
       hitstop(sim, C.hitstop.perfectDeflect);
-      sim.events.push({ type: 'bossDeflect', at, shake: C.shake.perfectDeflect });
+      sim.events.push({ type: 'bossDeflect', id: b.id, kind: b.kind, at, shake: C.shake.perfectDeflect });
       startString(sim, b, 'counter');
       return;
     }
@@ -171,7 +171,7 @@ function blocked(sim, p, b, a) {
     b.lastBlockAt = sim.activeFrame;
     setBossState(b, 'block', 14);
     hitstop(sim, C.hitstop.block);
-    sim.events.push({ type: 'bossBlock', at, shake: C.shake.block * 0.6 });
+    sim.events.push({ type: 'bossBlock', id: b.id, kind: b.kind, at, shake: C.shake.block * 0.6 });
     bossPosture(sim, b, a.postureDmg * B.blockPostureMult);
   }
 }
