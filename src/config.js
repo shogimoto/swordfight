@@ -207,6 +207,9 @@ export const config = {
     maxPixelRatio: 2,   // cap on device pixel ratio (sharpness vs. GPU cost)
     minPixelRatio: 1,   // adaptive resolution never drops below this
     adaptive: true,     // lower the resolution when the frame rate drops under ~55 fps, raise it again when there's headroom
+    shadowDistance: 42, // half-size (m) of the moon's shadow box: shadows reach this far around its centre
+    shadowMapSize: 4096, // shadow map resolution (power of two): sharpness vs. GPU memory/cost
+    shadowForward: 0.5, // shift the shadow box this fraction of its half-size ahead along the camera view
   },
   camera: {
     distance: 4.2,

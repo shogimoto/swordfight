@@ -152,6 +152,22 @@ const glyphFont = await page.evaluate(async () => {
 });
 glyphFont.faces.includes('loaded') && glyphFont.a !== glyphFont.b ? ok('inlined glyph font loads and draws 死 / 危') : fail('glyph font', JSON.stringify(glyphFont));
 
+// --- moon shadows reach across the courtyard, and the box follows the view and the tweak values -----
+const sh = await page.evaluate(async () => {
+  const D = window.__dojo, frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  await frame();
+  const s0 = D.shadow(), p = D.playerFig.root.position, v = D.camera.getWorldDirection(new D.camera.position.constructor());
+  const ahead = ((s0.centre.x - p.x) * v.x + (s0.centre.z - p.z) * v.z) / Math.hypot(v.x, v.z);
+  const keep = D.config.render.shadowDistance;
+  D.config.render.shadowDistance = 30; await frame();
+  const s1 = D.shadow();
+  D.config.render.shadowDistance = keep; await frame();
+  return { half: s0.half, map: s0.mapSize, ahead, live: s1.half, back: D.shadow().half };
+});
+sh.half >= 40 && sh.map >= 4096 && sh.ahead > 10 && sh.live === 30 && sh.back === sh.half
+  ? ok(`moon shadow box ±${sh.half} m at ${sh.map}², ${sh.ahead.toFixed(0)} m ahead of the player, tweakable live`)
+  : fail('shadow distance', JSON.stringify(sh));
+
 // --- gamepad drives the menus (fresh page, start overlay showing) ------------------
 await page.goto(pathToFileURL(file).href + '?defaults&nointro');
 await page.waitForFunction(() => window.__dojo && window.__dojo.game && window.__dojo.game.sim, null, { timeout: 15000 });

@@ -83,16 +83,37 @@ export function buildDojo(scene) {
   moon.position.set(-16, 20, 12);
   moon.target.position.set(0, 0, 0);
   moon.castShadow = true;
-  moon.shadow.mapSize.set(2048, 2048);
-  Object.assign(moon.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 70 });
+  // Shadow box size, map resolution and depth range come from config.render.shadow* and are re-applied
+  // live (applyShadowConfig) so the tweak panel can change them.
   moon.shadow.bias = -0.0006;
   moon.shadow.normalBias = 0.02;
   // light-space basis for texel snapping (see update)
-  const lsD = new THREE.Vector3(16, -20, -12), lightDist = lsD.length();
-  lsD.normalize();
+  const lsD = new THREE.Vector3(16, -20, -12).normalize();
+  let lightDist = 30;
   const lsR = new THREE.Vector3().crossVectors(lsD, new THREE.Vector3(0, 1, 0)).normalize();
   const lsU = new THREE.Vector3().crossVectors(lsR, lsD).normalize();
-  const texel = 48 / 2048, tmpF = new THREE.Vector3();
+  let texel = 48 / 2048, shadowKey = '';
+  const tmpF = new THREE.Vector3(), tmpC = new THREE.Vector3();
+  function applyShadowConfig() {
+    const R = config.render;
+    const half = Math.max(8, R.shadowDistance), size = Math.max(512, Math.min(8192, 2 ** Math.round(Math.log2(R.shadowMapSize || 2048))));
+    const key = half + '/' + size;
+    if (key === shadowKey) return;
+    shadowKey = key;
+    // The ground is tilted against the light (~44 deg), so ground at the box's far edge sits up to about
+    // one half-size deeper or shallower than the centre: give the depth range room for that plus tall
+    // things (tower, trees).
+    lightDist = half * 1.3 + 25;
+    Object.assign(moon.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: 1, far: lightDist + half * 1.5 + 10 });
+    moon.shadow.camera.updateProjectionMatrix();
+    if (moon.shadow.mapSize.x !== size) {
+      moon.shadow.mapSize.set(size, size);
+      if (moon.shadow.map) { moon.shadow.map.dispose(); moon.shadow.map = null; }
+    }
+    texel = (2 * half) / size;
+  }
+  applyShadowConfig();
+  const shadowKeyHalf = () => moon.shadow.camera.right;
   scene.add(moon, moon.target);
   const lanterns = [];
   for (const [lx, lz] of [[x0 + 0.6, -8], [x1 - 0.6, -8], [x0 + 0.6, 2], [x1 - 0.6, 2], [x0 + 0.6, 7.5], [x1 - 0.6, 7.5]]) {
@@ -313,11 +334,21 @@ export function buildDojo(scene) {
       }
       return null;
     },
-    update(dt, t, focus) {
+    shadowInfo: () => ({ half: moon.shadow.camera.right, mapSize: moon.shadow.mapSize.x, centre: moon.target.position.clone() }),
+    update(dt, t, focus, viewDir) {
       wind.value = t;
       doorX += (doorTarget - doorX) * Math.min(1, dt * 6);
       door.position.x = cx - doorX;
       if (focus) { // keep the moon's shadow map centred on the action
+        applyShadowConfig();
+        // Shift the box towards where the camera looks: behind you a few metres of shadow are enough,
+        // ahead of you it should reach across the courtyard.
+        tmpC.set(focus.x, 0, focus.z);
+        if (viewDir) {
+          const k = Math.hypot(viewDir.x, viewDir.z), fwd = config.render.shadowForward * shadowKeyHalf();
+          if (k > 1e-3) { tmpC.x += viewDir.x / k * fwd; tmpC.z += viewDir.z / k * fwd; }
+        }
+        focus = tmpC;
         // Snap the centre to whole shadow-map texels in light space, otherwise every step re-samples
         // the map at sub-texel offsets and shadow edges and lit surfaces shimmer.
         const a = Math.round((focus.x * lsR.x + focus.z * lsR.z) / texel) * texel;

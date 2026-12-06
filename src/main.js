@@ -73,12 +73,14 @@ let enemyViews = []; // { fig, trail, e }
 // Modes: level (full slice), boss (duel), trainee (duel), spear (duel)
 let saved = { mode: 'level', easy: false };
 try { saved = { mode: localStorage.getItem('dojo-mode') || 'level', easy: localStorage.getItem('dojo-easy') === '1' }; } catch { /* ignore */ }
+const viewDirTmp = new THREE.Vector3();
 const state = { mode: params.get('mode') || params.get('opponent') || saved.mode, easy: params.has('easy') || saved.easy, checkpoint: null, time: 0, sim: null, paused: true, showFrames: params.has('frames'), tweakOpen: false, started: false, counts: {} };
 window.__dojo.renderer = renderer;
 window.__dojo.game = state;
 window.__dojo.rig = rig;
 window.__dojo.camera = camera;
 window.__dojo.scene = scene;
+window.__dojo.shadow = () => dojo.shadowInfo();
 window.__dojo.playerFig = playerFig;
 window.__dojo.devices = devices;
 window.__dojo.enemyViews = () => enemyViews;
@@ -269,7 +271,7 @@ const loop = createLoop({
     drawArrows(sim, a);
     sparks.update(dt);
     blood.update(dt);
-    dojo.update(dt, state.time, playerFig.root.position);
+    dojo.update(dt, state.time, playerFig.root.position, camera.getWorldDirection(viewDirTmp));
     outdoor.update(dt, state.time, playerFig.root.position);
     screenFx.update(dt, p.stats.vitality / p.stats.maxVitality);
 
