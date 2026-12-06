@@ -84,7 +84,7 @@ export function resolveBossAttack(sim, b = sim.boss) {
   b.hitDone = true;
 
   const guarding = (p.state === 'guard') && facing(p, b, C.guardArc);
-  const perfect = guarding && p.guardT < p.perfectWindowNow;
+  const perfect = guarding && p.guardT < p.perfectWindowNow * (m.deflectWindowMult ?? 1);
 
   if (perfect && m.perilous !== 'sweep') {
     addPosture(p.stats, m.postureDmg * C.perfectDeflectSelfPosture * sim.mods.playerPostureTakenMult, P.postureRegen);

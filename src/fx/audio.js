@@ -134,6 +134,12 @@ export const sfx = {
   empty() { if (!ctx) return; tone(160, 120, 0.06, 0.25, 'square'); },
   // Combat art: a deep, long cut through the air (two for the cleave).
   artSwing(name) { if (!ctx) return; burst({ dur: name === 'whirl' ? 0.42 : 0.26, gain: 0.45, type: 'bandpass', freq: 300, q: 1.2, sweepTo: name === 'whirl' ? 1900 : 2600 }); tone(110, 70, 0.25, 0.25, 'triangle'); },
+  // Guard dog: a rough two-part bark (the alarm), and a snarl as it commits to a bite.
+  bark() {
+    if (!ctx) return;
+    for (const w of [0, 0.22]) { tone(520, 300, 0.12, 0.35, 'sawtooth', w); burst({ dur: 0.12, gain: 0.45, type: 'bandpass', freq: 900, q: 2, sweepTo: 500, when: w }); }
+  },
+  snarl(big = false) { if (!ctx) return; tone(big ? 130 : 160, big ? 90 : 120, big ? 0.35 : 0.2, 0.25, 'sawtooth'); burst({ dur: big ? 0.3 : 0.16, gain: 0.25, type: 'lowpass', freq: 600 }); },
   swing(heavy = false) {
     if (!ctx) return;
     burst({ dur: heavy ? 0.22 : 0.14, gain: heavy ? 0.35 : 0.22, type: 'bandpass', freq: 500, q: 1.5, sweepTo: 2400 });

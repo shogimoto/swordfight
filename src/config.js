@@ -531,6 +531,46 @@ const shieldStrings = {
 };
 config.shield = { ...deepMerge(JSON.parse(JSON.stringify(config.guard)), shieldOverrides), moves: shieldOverrides.moves, strings: shieldStrings };
 
+// The guard dog: fast, low, fragile. Its bark alarms the whole yard; its bites come too fast and low
+// to deflect comfortably (half the perfect window, and a deflect barely rattles it), but every bite
+// commits it: dodge aside and cut it down while it recovers, or throw a star at it.
+const dogOverrides = {
+  name: 'Guard dog',
+  radius: 0.38,
+  maxVitality: 36,
+  maxPosture: 40,
+  walkSpeed: 2.4,
+  runSpeed: 7.6,
+  strafeSpeed: 3.2,
+  turnRate: 480,
+  postureRegen: { delay: 40, perSecond: 14 },
+  deflectAfterBlocks: 99,
+  armorWhileAttacking: false,
+  hitstun: 14,
+  brokenFrames: 150,
+  staggerFrames: 50,
+  deathblowsToKill: 1,
+  patrolSpeed: 1.5,
+  neverBlocks: 1, // 1 = it can't guard: every hit that reaches it lands
+  barkRadius: 26, // when it notices you, every enemy this close is alerted by the bark
+  sightRange: 20,
+  alertedSightRange: 26,
+  ai: { closeRange: 2.0, midRange: 6.5, attackChance: 0.5, strafeFrames: [18, 40], afterStringRest: [34, 60], afterHitRetaliate: 0.15, backOff: 1.1 },
+  moves: {
+    // deflectWindowMult: share of your perfect-deflect window that still works against it
+    bite: { startup: 12, active: 4, recovery: 24, link: 4, range: 1.9, arc: 60, damage: 9,  postureDmg: 22, deflectPosture: 5, lunge: 3.0,  track: 420, deflectWindowMult: 0.5 },
+    snap: { startup: 8,  active: 4, recovery: 26, link: 4, range: 1.9, arc: 60, damage: 8,  postureDmg: 20, deflectPosture: 5, lunge: 3.5,  track: 400, deflectWindowMult: 0.5 },
+    leap: { startup: 20, active: 6, recovery: 48, link: 8, range: 2.2, arc: 70, damage: 16, postureDmg: 32, deflectPosture: 6, lunge: 10.5, track: 240, deflectWindowMult: 0.5 },
+  },
+};
+const dogStrings = {
+  nip:     { moves: ['bite'], branch: [['snap', 1.5], ['stop', 1]], range: [0, 2.6], weight: 3 },
+  worry:   { moves: ['snap', 'bite', 'snap'], range: [0, 2.4], weight: 1.5 },
+  pounce:  { moves: ['leap'], branch: [['snap', 1], ['stop', 1.2]], range: [3.0, 7.5], weight: 2.2 },
+  counter: { moves: ['snap'], range: [0, 99], weight: 0 },
+};
+config.dog = { ...deepMerge(JSON.parse(JSON.stringify(config.guard)), dogOverrides), moves: dogOverrides.moves, strings: dogStrings };
+
 // ----------------------------------------------------------------------------
 //  Stealth (Milestone 3). Enemies fill an awareness meter while they can see you:
 //  0 = unaware, suspicious at `suspiciousAt`, alerted at 1.

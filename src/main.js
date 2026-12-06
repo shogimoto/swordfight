@@ -10,6 +10,7 @@ import { buildDojo } from './world/dojo.js';
 import { buildOutdoor } from './world/outdoor.js';
 import { lockedTarget } from './combat/targets.js';
 import { createScreenFx } from './fx/screen.js';
+import { createDogFigure, poseDog, dogAttackLow } from './fx/dog.js';
 import { createFigure, posePlayer, poseBoss, bladeWorld, attackLow, makeArrowMesh, makeShurikenMesh } from './fx/characters.js';
 import { whenFighterReady } from './fx/fighterMesh.js';
 import { createPadMenu } from './ui/padMenu.js';
@@ -88,7 +89,7 @@ window.__dojo.enemyViews = () => enemyViews;
 function buildEnemyViews(sim) {
   for (const v of enemyViews) { scene.remove(v.fig.root); v.trail.dispose(); }
   enemyViews = sim.enemies.map((e) => {
-    const fig = createFigure(LOOKS[e.kind] || LOOKS.guard);
+    const fig = e.kind === 'dog' ? createDogFigure() : createFigure(LOOKS[e.kind] || LOOKS.guard);
     scene.add(fig.root);
     return { fig, trail: createTrail(scene, e.kind === 'guard' ? 0xffb080 : 0xff7a5a), e };
   });
@@ -96,7 +97,7 @@ function buildEnemyViews(sim) {
 
 function newGame(mode = state.mode, { fromStart = false } = {}) {
   blood.clear();
-  if (!['level', 'boss', 'trainee', 'spear'].includes(mode)) mode = 'level';
+  if (!['level', 'boss', 'trainee', 'spear', 'dog'].includes(mode)) mode = 'level'; // dog: practice duel, ?mode=dog only
   if (mode !== state.mode || fromStart) state.checkpoint = null;
   state.mode = mode;
   try { localStorage.setItem('dojo-mode', mode); } catch { /* ignore */ }
@@ -110,7 +111,7 @@ function newGame(mode = state.mode, { fromStart = false } = {}) {
   dojo.setDoor(mode === 'level' ? 'open' : 'closed');
   outdoor.setShrineLit(state.checkpoint === 'shrine');
   rig.yaw = state.sim.player.yaw;
-  const label = mode === 'level' ? (state.checkpoint ? 'Shrine' : 'The path to the dojo') : mode === 'trainee' ? 'Training' : mode === 'spear' ? 'Duel · the spear' : 'Duel';
+  const label = mode === 'level' ? (state.checkpoint ? 'Shrine' : 'The path to the dojo') : mode === 'trainee' ? 'Training' : mode === 'spear' ? 'Duel · the spear' : mode === 'dog' ? 'Practice · the guard dog' : 'Duel';
   hud.showBanner(label + (state.easy ? ' · Easy' : ''), 1600);
   const ez = document.getElementById('easy');
   if (ez) ez.checked = state.easy;
@@ -204,11 +205,12 @@ function handleEvent(e) {
     case 'shurikenPickup': sfx.pickup(); break;
     case 'shurikenEmpty': sfx.empty(); hud.showBanner('No shuriken left', 800); break;
     case 'bossMove':
+      if (e.kind === 'dog') sfx.snarl(e.move === 'leap');
       if (e.perilous) { sfx.perilous(); hud.perilous(Math.max(0.6, e.startup / 60), e.id); screenFx.perilous(); }
-      else setTimeout(() => sfx.swing(e.move === 'overhead' || e.move === 'slashC'), Math.max(0, (e.startup - 6) * 16.7));
+      else if (e.kind !== 'dog') setTimeout(() => sfx.swing(e.move === 'overhead' || e.move === 'slashC'), Math.max(0, (e.startup - 6) * 16.7));
       break;
     case 'postureBreak': devices.rumble(e.who === 'player' ? 0.9 : 0.5, 220); sfx.postureBreak(); sparks.burst('perfect', e.at); screenFx.shockwave(e.at, e.who === 'boss' ? 0xffc070 : 0xff5040); if (e.who === 'player') hud.showBanner('Posture broken', 900, 'red'); break;
-    case 'deathblow': devices.rumble(0.9, 260); sprayKill(e); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.6, '#ff2a10'); screenFx.shockwave(e.at, 0xff3020); if (e.kind !== 'guard' && e.kind !== 'archer' && e.kind !== 'shield') hud.showBanner('Deathblow', 1600, 'red big'); break;
+    case 'deathblow': devices.rumble(0.9, 260); sprayKill(e); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.6, '#ff2a10'); screenFx.shockwave(e.at, 0xff3020); if (!['guard', 'archer', 'shield', 'dog'].includes(e.kind)) hud.showBanner('Deathblow', 1600, 'red big'); break;
     case 'stealthKill': devices.rumble(0.7, 200); sprayKill(e); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.45, '#ff2a10'); hud.showBanner(e.aerial ? 'Plunging deathblow' : 'Stealth deathblow', 1300, 'red'); break;
     case 'mikiri': sfx.mikiri(); sparks.burst('dust', e.at); hud.showBanner('Mikiri counter', 900); break;
     case 'jumpKick': sfx.kick(); sparks.burst('dust', e.at); break;
@@ -218,6 +220,7 @@ function handleEvent(e) {
     case 'lockon': sfx.lock(); break;
     case 'suspicious': sfx.suspicious(); break;
     case 'alerted': sfx.alerted(); hud.flagAlert(e.id); break;
+    case 'bark': sfx.bark(); break;
     case 'lostTrack': hud.flagLost(e.id); break;
     case 'checkpoint': state.checkpoint = e.id; outdoor.setShrineLit(true); sfx.checkpoint(); hud.showBanner('Shrine · rested — checkpoint', 2200); break;
     case 'bossStart': dojo.setDoor('closed'); sfx.wallBreak(); hud.showBanner(sim.boss.cfg.name, 2600, 'big'); break;
@@ -259,7 +262,7 @@ const loop = createLoop({
     // and which side it comes at: where its weapon tip is, across your body (last frame's pose)
     let threatD = 7, threatV = null;
     for (const v of enemyViews) {
-      const al = attackLow(v.fig, v.e);
+      const al = v.fig.dog ? dogAttackLow(v.e) : attackLow(v.fig, v.e);
       if (al === null) continue;
       const dd = Math.hypot(v.e.pos.x - p.pos.x, v.e.pos.z - p.pos.z);
       if (dd < threatD) { threatD = dd; threatV = v; threat.low = al; }
@@ -280,13 +283,13 @@ const loop = createLoop({
       v.fig.root.visible = e.state !== 'dead' || e.t < 240;
       if (!near) { v.fig.root.visible = false; continue; }
       lerpBody(v.fig, e);
-      const bp = poseBoss(v.fig, e, dt);
-      v.fig.bladeMat.emissive.setRGB(bp.glow * 0.9, bp.glow * 0.75, bp.glow * 0.5);
+      const bp = v.fig.dog ? poseDog(v.fig, e, dt) : poseBoss(v.fig, e, dt);
+      if (!v.fig.dog) v.fig.bladeMat.emissive.setRGB(bp.glow * 0.9, bp.glow * 0.75, bp.glow * 0.5);
       if (v.fig.bow) v.fig.bow.userData.nocked.material.emissive.setRGB(bp.glow * 1.2, bp.glow, bp.glow * 0.6); // release glint
       if (v.fig.mesh) { // white hit flash (config.fx.enemyFlash)
         v.flashT = Math.max(0, (v.flashT || 0) - Math.min(dt, 1 / 30));
         const F = config.fx.enemyFlash, k = v.flashT > 0 ? F.intensity * (v.flashT / Math.max(0.01, F.duration)) : 0;
-        v.fig.mesh.material.emissive.setRGB(k, k, k);
+        for (const m of v.fig.flashMats || [v.fig.mesh.material]) m.emissive.setRGB(k, k, k);
       }
       bladeWorld(v.fig, tmpA, tmpB); v.trail.push(tmpA, tmpB, bp.trail);
       if (bp.trail) cutScreen(tmpB);

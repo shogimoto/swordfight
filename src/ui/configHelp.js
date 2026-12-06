@@ -3,6 +3,8 @@
 // "Frames" are simulation frames at 60 per second (6 frames = 0.1 s).
 
 const EXACT = {
+  'boss.neverBlocks': '1 = this enemy cannot guard (the dog): every hit and star that reaches it lands.',
+  'boss.barkRadius': 'The dog barks as soon as it is alerted: every enemy within this many metres is alerted too (a guard only shouts to stealth.shoutRadius).',
   'shuriken.ammo': 'How many shuriken you carry. Stuck ones can be picked up again; the shrine refills you to this.',
   'shuriken.startup': 'Frames from pressing throw until the star leaves your hand.',
   'shuriken.frames': 'Length of the throwing motion of your free hand (you keep moving and can still block).',
@@ -197,6 +199,7 @@ const EXACT = {
 };
 
 const PATTERNS = {
+  '*.moves.*.deflectWindowMult': 'Share of your perfect-deflect window that works against this move (0.5 = half as long). Lower = harder to deflect, so dodging is the safer answer.',
   'player.arts.*.frames': 'Length of the whole combat art in frames (you can dodge out after the last strike).',
   'player.arts.*.cooldown': 'Frames before you can use this combat art again (300 = 5 s). The ring in the bottom-right fills up meanwhile.',
   'player.arts.*.lunge': 'How fast you step forward while the strikes come out (m/s).',
@@ -252,7 +255,7 @@ export function describeConfig(path, config) {
   let key = path.join('.');
   if (key.startsWith('trainee.')) key = 'boss.' + key.slice(8); // same meaning
   if (key.startsWith('boss2.')) key = 'boss.' + key.slice(6); // phase 2
-  for (const k of ['guard.', 'brute.', 'spear.', 'archer.', 'shield.']) if (key.startsWith(k)) key = 'boss.' + key.slice(k.length);
+  for (const k of ['guard.', 'brute.', 'spear.', 'archer.', 'shield.', 'dog.']) if (key.startsWith(k)) key = 'boss.' + key.slice(k.length);
   let tip = EXACT[key];
   if (!tip) for (const [pat, t] of Object.entries(PATTERNS)) if (match(pat, key.split('.'))) { tip = t; break; }
   // nicer labels for mix-up weights: "branch → slashC"

@@ -50,6 +50,7 @@ export const LEVEL = {
     { kind: 'archer', x: -18, z: -55, y: 4.2, yaw: 1.75, patrol: [[-18, -55]] }, // on the watchtower, watching the gate and the courtyard
     { kind: 'shield', x: 0, z: -14.4, yaw: Math.PI, patrol: [[0, -14.4]] }, // the last guard: before the dojo door
     { kind: 'guard', x: 1.2, z: -76, yaw: Math.PI, patrol: [[1.2, -76], [-1.2, -76]] }, // the gatekeeper, outside the outer gate
+    { kind: 'dog', x: 14, z: -66, yaw: 0, patrol: [[14, -66], [14, -50], [6, -50]] }, // runs the east yard with the guards
   ],
 };
 for (let i = 0; i < 60; i++) {

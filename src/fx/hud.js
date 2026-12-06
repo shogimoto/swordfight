@@ -130,7 +130,7 @@ export function createHud(root) {
         if (e.state === 'dead' || e === topBarEnemy || sim.mode !== 'level') continue;
         const d = Math.hypot(e.pos.x - p.pos.x, e.pos.z - p.pos.z);
         if (d > 32) continue;
-        const sc = project(e.pos.x, e.pos.y + 2.35 * (e.kind === 'brute' ? 1.25 : 1), e.pos.z);
+        const sc = project(e.pos.x, e.pos.y + (e.kind === 'dog' ? 1.25 : 2.35 * (e.kind === 'brute' ? 1.25 : 1)), e.pos.z);
         if (!sc.visible) continue;
         const m = markFor(n++);
         m.el.style.display = 'block';

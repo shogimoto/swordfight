@@ -609,6 +609,56 @@ export function scenarios(api) {
     assert(has(ev2, 'shurikenPickup') && p.ammo === config.shuriken.ammo && !sim.shuriken.length, 'picked up: ' + p.ammo + ' z0 ' + z0);
   });
 
+
+  // ---- the guard dog -----------------------------------------------------------------------------
+  function dogDuel(gap = 1.8) {
+    const sim = createSim({ bossAI: false, opponent: 'dog', player: [0, -gap / 2], boss: [0, gap / 2] });
+    sim.player.yaw = 0; sim.boss.yaw = Math.PI;
+    return sim;
+  }
+  function dogHitFrame(name, gap) {
+    const sim = dogDuel(gap);
+    forceBossString(sim, name, 'stop');
+    for (let i = 0; i < 200; i++) if (has(step(sim, idle()), 'playerHit')) return i;
+    throw new Error('dog never bit');
+  }
+  test('dog: its bites only allow half the perfect-deflect window', () => {
+    const H = dogHitFrame('nip', 1.8);
+    const tryAt = (k) => { const sim = dogDuel(1.8); forceBossString(sim, 'nip', 'stop'); return run(sim, H + 1, (i) => (i === H - k ? press('deflect') : i > H - k ? holdDeflect() : idle())); };
+    const half = Math.floor(W * config.dog.moves.bite.deflectWindowMult);
+    assert(has(tryAt(1), 'perfectDeflect'), 'a tight deflect still works');
+    const late = tryAt(half + 1);
+    assert(!has(late, 'perfectDeflect') && has(late, 'block'), `k=${half + 1} would be perfect against a sword, only a block against the dog: ` + late.map((e) => e.type));
+    // and a perfect deflect barely shakes it
+    const sim = dogDuel(1.8); forceBossString(sim, 'nip', 'stop');
+    run(sim, H + 1, (i) => (i === H - 1 ? press('deflect') : i > H - 1 ? holdDeflect() : idle()));
+    assert(sim.boss.stats.posture <= config.dog.moves.bite.deflectPosture + 0.01, 'deflect posture on the dog: ' + sim.boss.stats.posture);
+  });
+
+  test('dog: dodge its pounce, then cut it down while it recovers (it cannot guard)', () => {
+    const gap = 5;
+    const H = dogHitFrame('pounce', gap);
+    const sim = dogDuel(gap); forceBossString(sim, 'pounce', 'stop');
+    const ev = run(sim, H + 8, (i) => (i === H - 4 ? press('dodge', { moveX: 1 }) : idle()));
+    assert(!has(ev, 'playerHit'), 'the dodge avoids the pounce: ' + ev.map((e) => e.type));
+    assert(sim.boss.state === 'attack', 'still committed to the pounce: ' + sim.boss.state);
+    sim.player.yaw = Math.atan2(sim.boss.pos.x - sim.player.pos.x, sim.boss.pos.z - sim.player.pos.z);
+    const ev2 = run(sim, 40, (i) => (i % 12 === 0 ? press('attack') : idle()));
+    assert(evOf(ev2, 'bossHit').length >= 2 && !has(ev2, 'bossBlock'), 'clean hits on the recovering dog: ' + ev2.map((e) => e.type));
+  });
+
+  test('dog: its bark alerts the whole yard, far beyond a guard\'s shout', () => {
+    const sim = level({ bossAI: false });
+    const D = sim.enemies.find((e) => e.kind === 'dog');
+    assert(D, 'there is a dog in the level');
+    place(D, 14, -60); D.yaw = 0; D.state = 'idle';
+    place(sim.player, 14, -52); sim.player.yaw = Math.PI;
+    const ev = run(sim, 120);
+    assert(evOf(ev, 'bark', D.id).length === 1, 'it barks once: ' + [...new Set(ev.map((e) => e.type))]);
+    const far = sim.enemies.filter((e) => e !== D && e.state !== 'dormant' && Math.hypot(e.pos.x - D.pos.x, e.pos.z - D.pos.z) > config.stealth.shoutRadius && Math.hypot(e.pos.x - D.pos.x, e.pos.z - D.pos.z) < config.dog.barkRadius);
+    assert(far.length && far.every((e) => e.awareness === 'alerted'), 'enemies beyond shout range but within bark range are alerted: ' + far.map((e) => e.kind + ':' + e.awareness));
+  });
+
   // ---- combat arts -----------------------------------------------------------------------------
   const blockAnd = (btn) => makeInput({ held: { deflect: true }, pressed: { [btn]: true } });
   test('combat art: the cleave lands two strikes through his guard, is never deflected, then cools down', () => {

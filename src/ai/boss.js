@@ -85,6 +85,7 @@ export function moveActive(b) {
 }
 
 export function canBlock(b) {
+  if (b.cfg.neverBlocks) return false;
   return b.state === 'idle' || b.state === 'approach' || b.state === 'strafe' || b.state === 'rest' || b.state === 'block';
 }
 

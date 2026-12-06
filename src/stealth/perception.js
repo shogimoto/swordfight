@@ -49,10 +49,12 @@ export function alert(sim, e, shout = true) {
   e.lastSeen = { x: p.pos.x, z: p.pos.z };
   if (e.state === 'patrol' || e.state === 'investigate' || e.state === 'search' || e.state === 'dormant') setState(e, 'idle');
   sim.events.push({ type: 'alerted', id: e.id, kind: e.kind, at: { x: e.pos.x, y: e.pos.y + 2.4, z: e.pos.z } });
-  if (!shout) return;
+  const bark = e.cfg.barkRadius; // a dog always barks, and much farther than a guard shouts
+  if (bark) sim.events.push({ type: 'bark', id: e.id, at: { x: e.pos.x, y: e.pos.y + 0.7, z: e.pos.z } });
+  if (!shout && !bark) return;
   for (const o of sim.enemies) {
     if (o === e || !o.perceptive || o.state === 'dead' || o.awareness === 'alerted') continue;
-    if (dist2D(o.pos, e.pos) <= config.stealth.shoutRadius) alert(sim, o, false);
+    if (dist2D(o.pos, e.pos) <= (bark || config.stealth.shoutRadius)) alert(sim, o, false);
   }
 }
 
