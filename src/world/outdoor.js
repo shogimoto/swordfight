@@ -49,9 +49,9 @@ export function buildOutdoor(scene) {
   root.add(terrain);
 
   // gravel courtyard + outer grounds tint
-  const gravelMat = new THREE.MeshStandardMaterial({ color: 0x6c675d, roughness: 1 });
+  const gravelMat = new THREE.MeshStandardMaterial({ color: 0x6c675d, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   const court = new THREE.Mesh(new THREE.PlaneGeometry(32, 21), gravelMat);
-  court.rotation.x = -Math.PI / 2; court.position.set(0, 0.005, -22.6); court.receiveShadow = true;
+  court.rotation.x = -Math.PI / 2; court.position.set(0, 0.02, -22.6); court.receiveShadow = true;
   root.add(court);
 
   // ---- stream + bridge --------------------------------------------------------
@@ -83,9 +83,15 @@ export function buildOutdoor(scene) {
     plank.rotation.x = -Math.cos(Math.PI * (zm - bridge.z0) / (bridge.z1 - bridge.z0)) * 0.18;
     for (const sx of [-1, 1]) box(0.1, 0.9, 0.1, darkWood, bxc + sx * (LEVEL.bridgeHalf + 0.1), y + 0.4, zm, root);
   }
+  // Handrails follow the deck: a tube through the post tops along the same rise + arch as the planks.
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x9b2c22, roughness: 0.6 });
+  const deckY = (k) => bridge.y0 + (bridge.y1 - bridge.y0) * k + bridge.arch * Math.sin(Math.PI * k);
   for (const sx of [-1, 1]) {
-    const rail = box(0.08, 0.08, bridge.z1 - bridge.z0, new THREE.MeshStandardMaterial({ color: 0x9b2c22 }), bxc + sx * (LEVEL.bridgeHalf + 0.1), (bridge.y0 + bridge.y1) / 2 + bridge.arch + 0.75, LEVEL.streamZ, root);
-    rail.rotation.x = -Math.atan2(bridge.y1 - bridge.y0, bridge.z1 - bridge.z0);
+    const pts = [];
+    for (let i = 0; i <= 16; i++) { const k = i / 16; pts.push(new THREE.Vector3(bxc + sx * (LEVEL.bridgeHalf + 0.1), deckY(k) + 0.85, bridge.z0 + (bridge.z1 - bridge.z0) * k)); }
+    const rail = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, 0.05, 6, false), railMat);
+    rail.castShadow = true;
+    root.add(rail);
   }
 
   // ---- walls (compound, inner, flanking buildings) -----------------------------
@@ -93,13 +99,17 @@ export function buildOutdoor(scene) {
   const stone = new THREE.MeshStandardMaterial({ color: 0x6d6a62, roughness: 0.9 });
   const tile = new THREE.MeshStandardMaterial({ color: 0x2f3438, roughness: 0.7 });
   const world = buildWorld('level');
+  // Wall segments overlap at corners and butt against the dojo: each one is inflated by a slightly
+  // different amount (render only, collision unchanged) so no two faces are coplanar (z-fighting).
+  let wi = 0;
   for (const b of world.boxes) {
     if (!['outer', 'inner', 'flank'].includes(b.tag)) continue;
-    const w = b.x1 - b.x0, d = b.z1 - b.z0, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
-    const H = b.tag === 'outer' ? 2.8 : b.tag === 'inner' ? 1.5 : 4.2;
-    box(w, 0.7, d, stone, cx, 0.35, cz, root);
+    const j = 0.012 * (1 + (wi++ % 4));
+    const w = b.x1 - b.x0 + 2 * j, d = b.z1 - b.z0 + 2 * j, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
+    const H = (b.tag === 'outer' ? 2.8 : b.tag === 'inner' ? 1.5 : 4.2) + j;
+    box(w + 0.06, 0.7, d + 0.06, stone, cx, 0.35, cz, root);
     box(w, H - 0.7, d, plaster, cx, 0.7 + (H - 0.7) / 2, cz, root);
-    box(w + 0.5, 0.22, d + 0.5, tile, cx, H + 0.11, cz, root);
+    box(w + 0.5 + j, 0.22, d + 0.5 + j, tile, cx, H + 0.11 + j, cz, root);
     if (b.tag === 'flank') { const r = box(w + 0.8, 0.5, d + 0.8, tile, cx, H + 0.4, cz, root); r.scale.set(1, 1, 1); }
   }
   // outer gate house

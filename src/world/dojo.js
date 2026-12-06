@@ -47,6 +47,10 @@ const gravel = (g, w, h) => {
   for (let y = 8; y < h; y += 16) { g.beginPath(); g.moveTo(0, y); for (let x = 0; x <= w; x += 16) g.lineTo(x, y + Math.sin(x * 0.05) * 3); g.stroke(); }
 };
 
+// Surfaces laid flat on another surface (floors over terrain, windows/scrolls on walls) are pulled
+// toward the camera in depth so they never z-fight with what is behind them.
+function decal(m, n = 2) { m.polygonOffset = true; m.polygonOffsetFactor = -n; m.polygonOffsetUnits = -2 * n; return m; }
+
 function box(w, h, d, mat, x, y, z, parent) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   m.position.set(x, y, z);
@@ -68,7 +72,7 @@ export function buildDojo(scene) {
   const darkWood = new THREE.MeshStandardMaterial({ color: 0x2e1d12, roughness: 0.8 });
   const plasterMat = new THREE.MeshStandardMaterial({ map: canvasTex(256, 256, plaster, [3, 1]), roughness: 0.95 });
   const shojiTex = canvasTex(128, 192, shoji);
-  const shojiMat = new THREE.MeshStandardMaterial({ map: shojiTex, roughness: 0.9, emissive: 0x6d6a80, emissiveIntensity: 0.35, side: THREE.DoubleSide });
+  const shojiMat = new THREE.MeshStandardMaterial({ map: shojiTex, roughness: 0.9, emissive: 0x6d6a80, emissiveIntensity: 0.35, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
 
   // --- lighting ---------------------------------------------------------------
   scene.add(new THREE.HemisphereLight(0xc4cfee, 0x5a4026, 1.9));
@@ -79,6 +83,13 @@ export function buildDojo(scene) {
   moon.shadow.mapSize.set(2048, 2048);
   Object.assign(moon.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 70 });
   moon.shadow.bias = -0.0006;
+  moon.shadow.normalBias = 0.02;
+  // light-space basis for texel snapping (see update)
+  const lsD = new THREE.Vector3(16, -20, -12), lightDist = lsD.length();
+  lsD.normalize();
+  const lsR = new THREE.Vector3().crossVectors(lsD, new THREE.Vector3(0, 1, 0)).normalize();
+  const lsU = new THREE.Vector3().crossVectors(lsR, lsD).normalize();
+  const texel = 48 / 2048, tmpF = new THREE.Vector3();
   scene.add(moon, moon.target);
   const lanterns = [];
   for (const [lx, lz] of [[x0 + 0.6, -8], [x1 - 0.6, -8], [x0 + 0.6, 2], [x1 - 0.6, 2], [x0 + 0.6, 7.5], [x1 - 0.6, 7.5]]) {
@@ -95,7 +106,7 @@ export function buildDojo(scene) {
   scene.add(center);
 
   // --- room shell -------------------------------------------------------------
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ map: canvasTex(512, 512, planks, [W / 4, D / 4]), roughness: 0.6, metalness: 0.05 }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), decal(new THREE.MeshStandardMaterial({ map: canvasTex(512, 512, planks, [W / 4, D / 4]), roughness: 0.6, metalness: 0.05 }), 3));
   floor.rotation.x = -Math.PI / 2; floor.position.set(cx, 0, cz); floor.receiveShadow = true;
   scene.add(floor);
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D), darkWood);
@@ -123,14 +134,14 @@ export function buildDojo(scene) {
   // windows on the -X wall: real openings (glow planes) + light shafts
   const shaftMat = new THREE.MeshBasicMaterial({ color: 0xbfd0ff, transparent: true, opacity: 0.07, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
   for (let z = z0 + 3; z < z1 - 1; z += 4.2) {
-    const win = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.9), new THREE.MeshBasicMaterial({ color: 0xcfdcff }));
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.9), decal(new THREE.MeshBasicMaterial({ color: 0xcfdcff })));
     win.position.set(x0 + 0.01, 3.4, z); win.rotation.y = Math.PI / 2;
     scene.add(win);
     const shaft = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 5.5), shaftMat);
     shaft.position.set(x0 + 2.2, 1.9, z);
     shaft.rotation.set(0, Math.PI / 2, -0.75);
     scene.add(shaft);
-    const pool = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.0), new THREE.MeshBasicMaterial({ color: 0x9fb2e8, transparent: true, opacity: 0.12, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.0), decal(new THREE.MeshBasicMaterial({ color: 0x9fb2e8, transparent: true, opacity: 0.12, depthWrite: false, blending: THREE.AdditiveBlending }), 4));
     pool.rotation.x = -Math.PI / 2; pool.position.set(x0 + 4.2, 0.012, z);
     scene.add(pool);
   }
@@ -142,7 +153,7 @@ export function buildDojo(scene) {
   const door = box(dw * 2, 2.7, 0.12, new THREE.MeshStandardMaterial({ map: shojiTex, color: 0xb8a88a, roughness: 0.9 }), cx, 1.35, z0 - 0.15, scene);
   let doorTarget = 0, doorX = 0;
   // scroll on the front wall
-  const scroll = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 2.2), new THREE.MeshStandardMaterial({ map: canvasTex(64, 160, (g, w, h) => { g.fillStyle = '#e8dcc0'; g.fillRect(0, 0, w, h); g.fillStyle = '#1a1410'; g.font = 'bold 40px serif'; g.textAlign = 'center'; g.fillText('心', w / 2, 60); g.fillText('剣', w / 2, 120); }) }));
+  const scroll = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 2.2), decal(new THREE.MeshStandardMaterial({ map: canvasTex(64, 160, (g, w, h) => { g.fillStyle = '#e8dcc0'; g.fillRect(0, 0, w, h); g.fillStyle = '#1a1410'; g.font = 'bold 40px serif'; g.textAlign = 'center'; g.fillText('心', w / 2, 60); g.fillText('剣', w / 2, 120); }) })));
   scroll.position.set(cx + 4, 2.2, z0 + 0.02);
   scene.add(scroll);
 
@@ -169,7 +180,7 @@ export function buildDojo(scene) {
   const outside = new THREE.Group();
   scene.add(outside);
   const [vx0, vz0, vx1, vz1] = A.veranda;
-  const deck = new THREE.Mesh(new THREE.PlaneGeometry(vx1 - vx0 + 2, vz1 - z1), new THREE.MeshStandardMaterial({ map: canvasTex(512, 512, planks, [5, 1]), roughness: 0.65 }));
+  const deck = new THREE.Mesh(new THREE.PlaneGeometry(vx1 - vx0 + 2, vz1 - z1), decal(new THREE.MeshStandardMaterial({ map: canvasTex(512, 512, planks, [5, 1]), roughness: 0.65 }), 3));
   deck.rotation.x = -Math.PI / 2; deck.position.set((vx0 + vx1) / 2, 0.005, (z1 + vz1) / 2); deck.receiveShadow = true;
   outside.add(deck);
   // roof posts sit just outside the walkable deck so they never need collision
@@ -177,7 +188,7 @@ export function buildDojo(scene) {
   const roof = box(vx1 - vx0 + 3, 0.2, vz1 - z1 + 1.5, darkWood, (vx0 + vx1) / 2, H + 0.3, (z1 + vz1) / 2, outside);
   roof.rotation.x = 0.12;
   const [gx0, gz0, gx1, gz1] = A.garden;
-  const gfloor = new THREE.Mesh(new THREE.PlaneGeometry(gx1 - gx0 + 30, gz1 - gz0 + 30), new THREE.MeshStandardMaterial({ map: canvasTex(256, 256, gravel, [14, 14]), roughness: 1 }));
+  const gfloor = new THREE.Mesh(new THREE.PlaneGeometry(gx1 - gx0 + 30, gz1 - gz0 + 30), decal(new THREE.MeshStandardMaterial({ map: canvasTex(256, 256, gravel, [14, 14]), roughness: 1 }), 1));
   gfloor.rotation.x = -Math.PI / 2; gfloor.position.set((gx0 + gx1) / 2, -0.01, (gz0 + gz1) / 2 + 10); gfloor.receiveShadow = true;
   outside.add(gfloor);
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x5e5d58, roughness: 0.9, flatShading: true });
@@ -293,8 +304,14 @@ export function buildDojo(scene) {
       doorX += (doorTarget - doorX) * Math.min(1, dt * 6);
       door.position.x = cx - doorX;
       if (focus) { // keep the moon's shadow map centred on the action
-        moon.target.position.set(focus.x, 0, focus.z);
-        moon.position.set(focus.x - 16, 20, focus.z + 12);
+        // Snap the centre to whole shadow-map texels in light space, otherwise every step re-samples
+        // the map at sub-texel offsets and shadow edges and lit surfaces shimmer.
+        const a = Math.round((focus.x * lsR.x + focus.z * lsR.z) / texel) * texel;
+        const b = Math.round((focus.x * lsU.x + focus.z * lsU.z) / texel) * texel;
+        const c = focus.x * lsD.x + focus.z * lsD.z;
+        tmpF.copy(lsR).multiplyScalar(a).addScaledVector(lsU, b).addScaledVector(lsD, c);
+        moon.target.position.copy(tmpF);
+        moon.position.copy(tmpF).addScaledVector(lsD, -lightDist);
       }
       for (const c of chunks) {
         if (!c.live) continue;
