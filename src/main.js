@@ -134,7 +134,7 @@ function sprayKill(e) {
   v.flashT = config.fx.enemyFlash.duration;
 }
 const tmpDir = new THREE.Vector3();
-const threat = { low: 0 }; // 0..1: how low the incoming attack is (player guard pose)
+const threat = { low: 0, side: 0 }; // 0..1: how low the incoming attack is (player guard pose)
 window.__dojo.threat = threat;
 function handleEvent(e) {
   const sim = state.sim;
@@ -206,16 +206,20 @@ const loop = createLoop({
     lerpBody(playerFig, p);
     const calm = sim.mode === 'level' && !sim.enemies.some((e) => e.awareness === 'alerted' && e.state !== 'dead' && e.state !== 'dormant');
     // the nearest attacking enemy's move sets how low your guard sits (known from its first frame)
-    let threatD = 7, threatLow = null;
+    // and which side it comes at: where its weapon tip is, across your body (last frame's pose)
+    let threatD = 7, threatV = null;
     for (const v of enemyViews) {
       const al = attackLow(v.fig, v.e);
       if (al === null) continue;
       const dd = Math.hypot(v.e.pos.x - p.pos.x, v.e.pos.z - p.pos.z);
-      if (dd < threatD) { threatD = dd; threatLow = al; }
+      if (dd < threatD) { threatD = dd; threatV = v; threat.low = al; }
     }
-    if (threatLow !== null) threat.low = threatLow;
-    else if (p.state !== 'guard' && p.state !== 'blockstun' && p.state !== 'deflectstun') threat.low = 0;
-    const pp = posePlayer(playerFig, p, { calm: calm && !p.lockOn, dt, guardLow: threat.low });
+    if (threatV) {
+      bladeWorld(threatV.fig, tmpA, tmpB);
+      const lx = (tmpB.x - p.pos.x) * -Math.cos(p.yaw) + (tmpB.z - p.pos.z) * Math.sin(p.yaw); // + = your right
+      threat.side = Math.max(-1, Math.min(1, lx / 0.6));
+    } else if (p.state !== 'guard' && p.state !== 'blockstun' && p.state !== 'deflectstun') { threat.low = 0; threat.side = 0; }
+    const pp = posePlayer(playerFig, p, { calm: calm && !p.lockOn, dt, guardLow: threat.low, guardSide: threat.side });
     bladeWorld(playerFig, tmpA, tmpB); playerTrail.push(tmpA, tmpB, pp.trail);
     if (p.state === 'attack') slashDir.subVectors(tmpB, lastTip); // tip velocity this frame = slash direction
     lastTip.copy(tmpB);

@@ -19,7 +19,9 @@ const POSES = {
   guard:   { yaw: 0.55, pitch: -0.95, reach: 0.05, lean: 0.05, twist: 0.25, crouch: 0.05 },
   // Low guard: blade angled forward and down across the body, to meet a spear point or a low cut.
   // The player's guard blends toward it by the height of the incoming weapon (see posePlayer).
-  guardLow:{ yaw: 0.65, pitch: 0.5, reach: 0.15, lean: 0.18, twist: 0.3, crouch: 0.3, wrist: 0.2 },
+  guardLow:{ yaw: 0.1, pitch: 0.5, reach: 0.18, lean: 0.18, twist: 0.05, crouch: 0.3, wrist: 0.2 },        // straight ahead
+  guardLowL:{ yaw: 0.75, pitch: 0.5, reach: 0.15, lean: 0.18, twist: 0.35, crouch: 0.3, wrist: 0.2 },      // your left side
+  guardLowR:{ yaw: -0.65, pitch: 0.55, reach: 0.12, lean: 0.16, twist: -0.35, crouch: 0.32, wrist: 0.25 }, // your right side
   slashR:  { wind: { yaw: -2.0, pitch: -0.7, reach: -0.1, lean: -0.05, twist: -0.6 }, end: { yaw: 1.5, pitch: -0.05, reach: 0.15, lean: 0.18, twist: 0.6 } },
   slashL:  { wind: { yaw: 1.7, pitch: -0.9, reach: -0.1, lean: -0.05, twist: 0.6 }, end: { yaw: -1.6, pitch: 0.1, reach: 0.15, lean: 0.18, twist: -0.55 } },
   overhead:{ wind: { yaw: -0.15, pitch: -2.5, reach: -0.2, lean: -0.15, twist: 0.0 }, end: { yaw: 0.05, pitch: 0.75, reach: 0.25, lean: 0.35, twist: 0.0 } },
@@ -47,7 +49,7 @@ const SPEAR = {
 const SPEAR_ANIM = { jab: 'jab', jab2: 'jab', thrust: 'thrust', swing: 'swing', sweep: 'sweep', slam: 'slam' };
 // Where each swing ends up, for the player's guard: 0 = high (overhead, head height), 1 = low (legs).
 const ATTACK_LOW = {
-  spear: { jab: 1, thrust: 0.9, swing: 0.55, sweep: 1, slam: 0 },
+  spear: { jab: 1, thrust: 0.9, swing: 0.8, sweep: 1, slam: 0 },
   sword: { slashR: 0.25, slashL: 0.25, overhead: 0, rising: 0.5, thrust: 0.6, sweep: 1, grab: 0.4, stab: 0.6 },
 };
 // How low the attack an enemy has just started will land (known from its first frame, so the
@@ -236,8 +238,11 @@ function sheathe(fig, calm, dt, pose) {
 // Returns { pose, trail: bool, glow: 0..1 }
 // guardLow: 0 = the incoming weapon is high (or none), 1 = it comes in low (spear thrust at hip
 // height); the guard pose eases toward that height so the blade meets the attack.
-export function posePlayer(fig, p, { calm = false, dt = 1 / 60, guardLow = 0 } = {}) {
-  fig.guardLow = (fig.guardLow || 0) + (guardLow - (fig.guardLow || 0)) * Math.min(1, dt * 30); // ~1/30 s to settle
+// guardSide: -1 = the weapon comes at your left, +1 = at your right (low guard turns to meet it).
+export function posePlayer(fig, p, { calm = false, dt = 1 / 60, guardLow = 0, guardSide = 0 } = {}) {
+  const k = Math.min(1, dt * 30); // ~1/30 s to settle
+  fig.guardLow = (fig.guardLow || 0) + (guardLow - (fig.guardLow || 0)) * k;
+  fig.guardSide = (fig.guardSide || 0) + (guardSide - (fig.guardSide || 0)) * k;
   const c = config.player;
   const walk = p.moveAmount > 0.05 && (p.state === 'free' || p.state === 'guard');
   if (walk) fig.walkPhase += 0.22 * p.moveAmount;
@@ -251,7 +256,9 @@ export function posePlayer(fig, p, { calm = false, dt = 1 / 60, guardLow = 0 } =
       break;
     }
     case 'guard': case 'blockstun': case 'deflectstun': {
-      const g = mix(POSES.guard, POSES.guardLow, fig.guardLow);
+      const sd = fig.guardSide;
+      const low = sd >= 0 ? mix(POSES.guardLow, POSES.guardLowR, sd) : mix(POSES.guardLow, POSES.guardLowL, -sd);
+      const g = mix(POSES.guard, low, fig.guardLow);
       pose = g;
       // blade knocked back (up and toward you) by the impact, settling over the stun
       if (p.state !== 'guard') pose = mix(g, { ...g, pitch: g.pitch - 0.35, reach: -0.1, lean: g.lean - 0.2 }, 1 - p.t / Math.max(1, p.stun));
@@ -267,7 +274,17 @@ export function posePlayer(fig, p, { calm = false, dt = 1 / 60, guardLow = 0 } =
       extra.legs = p.state === 'kick' ? [-1.2, 0.3] : [0.5, 0.7];
       break;
     }
-    case 'hitstun': case 'recoil':
+    case 'hitstun': {
+      // Hit: a flinch that must never read as a guard. The sword arm is flung out low to your
+      // right, the body twists away and rocks back, knees give; then it eases back to rest.
+      const k = clamp(p.t / Math.max(1, p.stun), 0, 1);
+      const flinch = { yaw: -1.0, pitch: 1.1, reach: -0.15, lean: -0.6, twist: -0.7, crouch: 0.25, wrist: 0.35, wristYaw: 0.2, lPitch: -0.2, lYaw: 0.9 };
+      pose = k < 0.15 ? mix(POSES.rest, flinch, easeOut(k / 0.15)) : mix(flinch, POSES.rest, easeIn((k - 0.15) / 0.85));
+      extra.roll = 0.18 * (1 - k);
+      extra.legs = [-0.35 * (1 - k), 0.25 * (1 - k)];
+      break;
+    }
+    case 'recoil': // your own swing bounced off a guard: the blade is knocked up and back
       pose = { ...POSES.neutral, lean: -0.35, pitch: -1.2, yaw: 0.8 };
       break;
     case 'guardbroken':

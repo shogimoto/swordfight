@@ -282,7 +282,9 @@ const guardLow = async (mode, str, wait) => {
   return page.evaluate(() => window.__dojo.threat.low);
 };
 const lowSpear = await guardLow('spear', 'pokes', 2), lowSword = await guardLow('boss', 'cleave', 28);
-lowSpear > 0.6 && lowSword < 0.3 ? ok(`guard height follows the attack from its first frames (spear jab ${lowSpear.toFixed(2)}, overhead ${lowSword.toFixed(2)})`) : fail('guard height', JSON.stringify({ lowSpear, lowSword }));
+await guardLow('spear', 'pokes', 13);
+const side = await page.evaluate(() => window.__dojo.threat.side); // her jab ends at your right
+lowSpear > 0.6 && lowSword < 0.3 && side > 0.3 ? ok(`guard height follows the attack from its first frames (spear jab ${lowSpear.toFixed(2)}, overhead ${lowSword.toFixed(2)}), low guard turns to the side it comes at (${side.toFixed(2)})`) : fail('guard height', JSON.stringify({ lowSpear, lowSword, side }));
 
 // --- errors & network --------------------------------------------------------
 external.length === 0 ? ok('no external requests') : fail('no external requests', external.join(', '));
