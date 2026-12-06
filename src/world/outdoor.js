@@ -2,6 +2,7 @@
 // gates, watchtower, shrine, rocks, pines, instanced tall grass that sways in the wind and bends
 // away from the player, drifting leaves. Built from primitives; all positions come from LEVEL.
 import * as THREE from 'three';
+import { addCameraOccluders } from '../fx/camera.js';
 import { mergeStatic } from '../fx/mergeStatic.js';
 import { config } from '../config.js';
 import { LEVEL, terrainHeight, pathX, bridgeX, platforms, buildWorld } from './level.js';
@@ -253,6 +254,7 @@ export function buildOutdoor(scene) {
   const dummy = new THREE.Object3D();
 
   let shrineLit = false;
+  addCameraOccluders(root); // walls, caps, roofs, tower: the camera stays out of them
   mergeStatic(root); // one draw call per material for walls, bridge, tower, shrine, torii, rocks
 
   return {

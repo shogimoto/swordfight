@@ -6,13 +6,48 @@ import { clamp, lerp, wrapAngle, turnToward } from '../core/math.js';
 import { rayFree } from '../world/collision.js';
 import { terrainHeight } from '../world/level.js';
 
+// Camera occluders: world-space boxes of solid static scenery (walls with their tiled caps, roofs
+// and eaves, the watchtower deck and roof, buildings, rocks). Collected from the meshes before they
+// are merged. The camera never sits inside or behind one of them: it lowers under roofs and eaves
+// first, and pulls in toward you when that is not enough.
+const occluders = [];
+export function addCameraOccluders(root, exclude = new Set()) {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3(), size = new THREE.Vector3();
+  const visit = (o) => {
+    if (exclude.has(o) || o.userData.dynamic) return;
+    if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && o.visible && o.geometry && o.geometry.type !== 'PlaneGeometry'
+      && !Array.isArray(o.material) && !o.material.transparent && !o.material.isMeshBasicMaterial) {
+      box.setFromObject(o); box.getSize(size);
+      // thin poles, posts and trunks never block (they would only make the camera jump)
+      if (Math.max(size.x, size.z) >= 0.6 && size.y >= 0.05) occluders.push(box.clone().expandByScalar(0.12));
+    }
+    for (const c of o.children) visit(c);
+  };
+  visit(root);
+}
+export function clearCameraOccluders() { occluders.length = 0; }
+export function cameraOccluderCount() { return occluders.length; }
+const ray = new THREE.Ray(), hitP = new THREE.Vector3();
+// Free distance from `from` along unit `dir` (up to len) before the first occluder.
+function occludedAt(from, dir, len) {
+  ray.origin.copy(from); ray.direction.copy(dir);
+  let best = len;
+  for (const b of occluders) {
+    if (b.containsPoint(from)) continue;
+    if (ray.intersectBox(b, hitP)) { const t = hitP.distanceTo(from); if (t < best) best = t; }
+  }
+  return best;
+}
+
 export function createCameraRig(camera) {
   const rig = { yaw: 0, pitch: 0.22, dist: config.camera.distance, shake: 0, target: new THREE.Vector3(), pos: new THREE.Vector3() };
-  const tmp = new THREE.Vector3();
+  const tmp = new THREE.Vector3(), dirV = new THREE.Vector3();
+  let pitchDrop = 0; // how far the view is currently lowered to clear a roof / eave
 
   rig.addShake = (s) => { rig.shake = Math.min(0.6, rig.shake + s); };
 
-  rig.update = (dt, look, playerPos, bossPos, lockOn, world) => {
+  rig.update = (dt, look, playerPos, bossPos, lockOn, world, groundY = 0) => {
     const C = config.camera;
     if (lockOn) {
       const want = Math.atan2(bossPos.x - playerPos.x, bossPos.z - playerPos.z);
@@ -28,7 +63,8 @@ export function createCameraRig(camera) {
     const dist = lockOn ? C.lockDistance : C.distance;
     const height = lockOn ? C.lockHeight : C.height;
     // look-at target: player's shoulders; when locked, nudged toward the boss to frame both.
-    const tgt = tmp.set(playerPos.x, playerPos.y * 0.6 + 1.5, playerPos.z);
+    // (jumps only move it 60%, so the view doesn't bob; standing on the tower it rises fully)
+    const tgt = tmp.set(playerPos.x, groundY + (playerPos.y - groundY) * 0.6 + 1.5, playerPos.z);
     if (lockOn) tgt.lerp(new THREE.Vector3(bossPos.x, bossPos.y + 1.4, bossPos.z), 0.3);
     // over-the-shoulder offset so the player never hides the opponent
     tgt.x += -Math.cos(rig.yaw) * C.shoulder;
@@ -36,16 +72,48 @@ export function createCameraRig(camera) {
     rig.target.lerp(tgt, 1 - Math.exp(-C.followLerp * dt));
 
     const fx = Math.sin(rig.yaw), fz = Math.cos(rig.yaw);
-    const cp = Math.cos(rig.pitch), sp = Math.sin(rig.pitch);
+    const lift = (height - 1.45) * 0.4;
+    const origin = { x: rig.target.x, z: rig.target.z };
+    // Free distance behind you at a given view pitch: walls / pillars (2D, as before) and the
+    // scenery boxes in 3D (roofs, eaves, the tower roof above you).
+    const freeAt = (pitch) => {
+      const cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const hl = Math.max(1e-4, cp);
+      let f = rayFree(world, origin, { x: -fx, z: -fz }, dist * hl, 0.3) / hl;
+      if (occluders.length) {
+        dirV.set(-fx * cp, sp + lift / dist, -fz * cp).normalize();
+        f = Math.min(f, Math.max(0, occludedAt(rig.target, dirV, dist + 0.4) - 0.35));
+      }
+      return f;
+    };
+    // Under a roof or an eave: lower the view (up to 0.6 rad, not below level) until it clears;
+    // if no pitch clears, take the one with the most room and pull in.
+    let bestDrop = 0, bestFree = freeAt(rig.pitch);
+    if (bestFree < dist * 0.85) {
+      for (let drop = 0.15; drop <= 0.61; drop += 0.15) {
+        const ptc = Math.max(-0.05, rig.pitch - drop);
+        const f = freeAt(ptc);
+        if (f > bestFree + 0.2) { bestFree = f; bestDrop = rig.pitch - ptc; }
+        if (f >= dist * 0.85 || ptc <= -0.05) break;
+      }
+    }
+    pitchDrop = lerp(pitchDrop, bestDrop, 1 - Math.exp(-(bestDrop > pitchDrop ? 12 : 3) * dt));
+    const pitch = rig.pitch - pitchDrop;
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
     // direction from target back to camera
     const back = { x: -fx * cp, y: sp, z: -fz * cp };
-    const origin = { x: rig.target.x, z: rig.target.z };
-    // pull in before walls / pillars (march along the horizontal part of the view ray)
-    const hl = Math.max(1e-4, Math.hypot(back.x, back.z));
-    const free = rayFree(world, origin, { x: back.x / hl, z: back.z / hl }, dist * hl, 0.3) / hl;
+    const free = freeAt(pitch);
     const want = Math.max(0.9, Math.min(dist, free));
     rig.dist = want < rig.dist ? want : lerp(rig.dist, want, 1 - Math.exp(-3 * dt));
-    rig.pos.set(rig.target.x + back.x * rig.dist, rig.target.y + back.y * rig.dist + (height - 1.45) * 0.4, rig.target.z + back.z * rig.dist);
+    rig.pos.set(rig.target.x + back.x * rig.dist, rig.target.y + back.y * rig.dist + lift * (rig.dist / dist), rig.target.z + back.z * rig.dist);
+    // keep YOU in view too (the look-at point sits off your shoulder, so a post can hide you while
+    // the view ray itself is clear): slide in along the view ray until the line to you is free
+    for (let i = 0; i < 6; i++) {
+      const vx = rig.pos.x - playerPos.x, vz = rig.pos.z - playerPos.z, L = Math.hypot(vx, vz);
+      if (L < 0.8 || rayFree(world, playerPos, { x: vx / L, z: vz / L }, L, 0.15) >= L - 0.05) break;
+      rig.dist = Math.max(0.9, rig.dist * 0.8);
+      rig.pos.set(rig.target.x + back.x * rig.dist, rig.target.y + back.y * rig.dist + lift * (rig.dist / dist), rig.target.z + back.z * rig.dist);
+    }
     const gy = terrainHeight(rig.pos.x, rig.pos.z) + 0.4;
     if (rig.pos.y < gy) rig.pos.y = gy;
     const R = config.arena.room;

@@ -3,6 +3,7 @@
 // Everything is built from primitives + canvas textures. Walkable areas come from config.arena
 // (shared with world/collision.js), so visuals and collision cannot drift apart.
 import * as THREE from 'three';
+import { addCameraOccluders } from '../fx/camera.js';
 import { mergeStatic } from '../fx/mergeStatic.js';
 import { config } from '../config.js';
 
@@ -266,6 +267,8 @@ export function buildDojo(scene) {
 
   let broken = false;
 
+  // the camera stays out of the building and its roofs (the room itself is clamped by the camera)
+  for (const o of scene.children.filter((o) => !before.has(o))) addCameraOccluders(o, new Set([door, ...screens.map((sc) => sc.mesh), ...chunks.map((c) => c.mesh)]));
   // bake the static shell into one mesh per material (draw calls)
   mergeStatic(scene, { candidates: scene.children.filter((o) => !before.has(o)), exclude: new Set([door, outside, ...screens.map((sc) => sc.mesh), ...chunks.map((c) => c.mesh)]) });
   mergeStatic(outside);

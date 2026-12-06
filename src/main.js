@@ -275,7 +275,7 @@ const loop = createLoop({
     const tg = lockedTarget(sim);
     const tv = tg && enemyViews[tg.id];
     if (intro && intro.active) { intro.update(dt); intro.pose(camera, state.time); }
-    else rig.update(dt, look, playerFig.root.position, tv ? tv.fig.root.position : null, !!tv, sim.world);
+    else rig.update(dt, look, playerFig.root.position, tv ? tv.fig.root.position : null, !!tv, sim.world, Math.min(p.groundY ?? 0, playerFig.root.position.y));
     renderer.render(scene, camera);
     adaptResolution(dt);
     padMenu.update(dt);

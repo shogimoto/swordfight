@@ -286,6 +286,19 @@ await guardLow('spear', 'pokes', 13);
 const side = await page.evaluate(() => window.__dojo.threat.side); // her jab ends at your right
 lowSpear > 0.6 && lowSword < 0.3 && side > 0.3 ? ok(`guard height follows the attack from its first frames (spear jab ${lowSpear.toFixed(2)}, overhead ${lowSword.toFixed(2)}), low guard turns to the side it comes at (${side.toFixed(2)})`) : fail('guard height', JSON.stringify({ lowSpear, lowSword, side }));
 
+// --- camera: on the watchtower it stays under the roof and keeps you in view ---------------------
+await page.goto(pathToFileURL(file).href + '?defaults&mode=level&autostart');
+await page.waitForFunction(() => window.__dojo && window.__dojo.game.sim && window.__dojo.game.sim.frame > 5, null, { timeout: 15000 });
+await page.evaluate(() => {
+  const d = window.__dojo, s = d.game.sim, P = s.player;
+  for (const e of s.enemies) { e.perceptive = false; if (e.kind !== 'archer') e.state = 'dead'; }
+  P.pos = { x: -17.5, y: 4.2, z: -54.2 }; P.prev = { ...P.pos, yaw: 2.6 }; P.yaw = 2.6; P.groundY = 4.2; d.rig.yaw = 2.6; d.rig.pitch = 0.35;
+});
+const tc = await page.evaluate(() => window.__dojo.game.time);
+await page.waitForFunction((t) => window.__dojo.game.time > t + 1.2, tc, { timeout: 20000 }).catch(() => {});
+const cam = await page.evaluate(() => { const c = window.__dojo.camera.position, P = window.__dojo.game.sim.player.pos; return { y: c.y, d: Math.hypot(c.x - P.x, c.z - P.z), py: P.y }; });
+cam.py > 4 && cam.y < 6.7 && cam.y > 4.6 && cam.d > 0.5 ? ok(`camera on the watchtower stays under its roof (y ${cam.y.toFixed(2)}, ${cam.d.toFixed(1)} m behind you)`) : fail('tower camera', JSON.stringify(cam));
+
 // --- errors & network --------------------------------------------------------
 external.length === 0 ? ok('no external requests') : fail('no external requests', external.join(', '));
 const realErrors = errors.filter((e) => !/pointer ?lock/i.test(e));
