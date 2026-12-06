@@ -121,6 +121,10 @@ export const sfx = {
     else partials([[980, 1, 1], [1640, 0.5, 0.7]], 0.35, 0.2);
     burst({ dur: 0.2, gain: 0.35, type: 'bandpass', freq: 1800, q: 1.4, sweepTo: 600, when: 0.04 });
   },
+  // Archer: the creak of the draw (telegraph), the release, an arrow striking wood or earth.
+  bowDraw() { if (!ctx) return; burst({ dur: 0.5, gain: 0.25, type: 'bandpass', freq: 380, q: 6, sweepTo: 520 }); tone(150, 175, 0.5, 0.08, 'sawtooth'); },
+  bowRelease() { if (!ctx) return; tone(220, 110, 0.18, 0.45, 'triangle'); burst({ dur: 0.25, gain: 0.3, type: 'bandpass', freq: 900, q: 1.2, sweepTo: 2600, when: 0.02 }); },
+  arrowThunk() { if (!ctx) return; tone(260, 140, 0.08, 0.35, 'triangle'); burst({ dur: 0.06, gain: 0.3, type: 'lowpass', freq: 900 }); },
   swing(heavy = false) {
     if (!ctx) return;
     burst({ dur: heavy ? 0.22 : 0.14, gain: heavy ? 0.35 : 0.22, type: 'bandpass', freq: 500, q: 1.5, sweepTo: 2400 });

@@ -14,6 +14,7 @@ import { DT, DEG, turnToward, yawTo, dist2D } from '../core/math.js';
 import { createStats, regenPosture } from '../combat/stats.js';
 import { resolveOpponentCfg } from '../combat/difficulty.js';
 import { updateCalm } from '../stealth/perception.js';
+import { hasBow, updateArcher } from '../combat/arrows.js';
 
 export function createBoss(x = 0, z = 4, opponent = 'boss', difficulty = 'normal', opts = {}) {
   const c = resolveOpponentCfg(opponent, difficulty);
@@ -24,8 +25,10 @@ export function createBoss(x = 0, z = 4, opponent = 'boss', difficulty = 'normal
     opponent,
     cfgName: opponent, // becomes e.g. 'boss2' in phase 2
     difficulty,
-    pos: { x, y: 0, z },
-    prev: { x, y: 0, z, yaw },
+    pos: { x, y: opts.y || 0, z },
+    prev: { x, y: opts.y || 0, z, yaw },
+    home: { x, z }, // post (cfg.leash keeps him near it)
+    aimPitch: 0,
     yaw,
     state: opts.dormant ? 'dormant' : opts.awareness && opts.awareness !== 'alerted' ? 'patrol' : 'idle',
     t: 0,
@@ -168,9 +171,13 @@ export function updateEnemy(sim, b) {
     case 'search':
       updateCalm(sim, b);
       break;
+    case 'aim':
+      if (!updateArcher(sim, b)) setState(b, 'idle');
+      break;
     case 'idle':
     case 'approach':
     case 'strafe': {
+      if (hasBow(b) && updateArcher(sim, b)) break; // out of blade reach: shoots from his post
       if (b.perceptive && b.unseen > 45) {
         // lost sight of you: head for where he last saw you instead of homing in
         const ls = b.lastSeen;
@@ -290,6 +297,10 @@ export function updateEnemy(sim, b) {
 
   if (b.state !== 'broken' && b.state !== 'deathblown' && b.state !== 'dead') {
     regenPosture(b.stats, c.postureRegen, canBlock(b));
+  }
+  if (c.leash) { // stays at his post (the archer never walks off the tower)
+    const dx = b.pos.x - b.home.x, dz = b.pos.z - b.home.z, L = Math.hypot(dx, dz);
+    if (L > c.leash) { b.pos.x = b.home.x + (dx / L) * c.leash; b.pos.z = b.home.z + (dz / L) * c.leash; }
   }
 }
 

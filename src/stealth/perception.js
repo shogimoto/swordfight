@@ -29,7 +29,7 @@ export function visibility(sim, e) {
   if (d <= S.closeSense) return 1;
   if (crouch && grass && d > S.grassHideRange) return 0;
   const alerted = e.awareness === 'alerted';
-  const range = (alerted ? S.alertedSightRange : S.sightRange) * (crouch ? S.crouchRangeMult : 1);
+  const range = (alerted ? e.cfg.alertedSightRange || S.alertedSightRange : e.cfg.sightRange || S.sightRange) * (crouch ? S.crouchRangeMult : 1);
   if (d > range) return 0;
   const ang = Math.abs(wrapAngle(yawTo(e.pos.x, e.pos.z, p.pos.x, p.pos.z) - e.yaw));
   if (ang > (S.sightAngle * DEG) / 2 && !alerted) return 0;

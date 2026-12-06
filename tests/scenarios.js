@@ -469,9 +469,77 @@ export function scenarios(api) {
     assert(Math.hypot(again.player.pos.x - 20, again.player.pos.z + 64) < 4, 'respawn at the shrine');
   });
 
+  // ---- the watchtower archer -------------------------------------------------------------------
+  function archerSim(px, pz) {
+    const sim = level();
+    const A = sim.enemies.find((e) => e.kind === 'archer');
+    for (const e of sim.enemies) if (e !== A) { e.perceptive = false; e.state = 'dead'; }
+    place(sim.player, px, pz);
+    sim.player.yaw = Math.atan2(A.pos.x - px, A.pos.z - pz); // facing the tower
+    api.alert(sim, A, false);
+    return { sim, A };
+  }
+  function arrowHitFrame(px, pz) {
+    const { sim } = archerSim(px, pz);
+    for (let i = 0; i < 400; i++) {
+      sim.player.stats.vitality = 100;
+      const ev = step(sim, idle());
+      if (ev.some((e) => e.type === 'playerHit' && e.arrow)) return i;
+    }
+    return -1;
+  }
+
+  test('archer: on the tower top, spots you from afar, draws (telegraph) and shoots you', () => {
+    const { sim, A } = archerSim(-6, -40);
+    assert(A.pos.y > 4, 'archer stands on the tower: y=' + A.pos.y.toFixed(2));
+    const ev = run(sim, 300, () => { sim.player.stats.vitality = 100; return idle(); });
+    assert(has(ev, 'arrowDraw') && has(ev, 'arrowFire'), 'should draw and fire: ' + [...new Set(ev.map((e) => e.type))]);
+    assert(ev.some((e) => e.type === 'playerHit' && e.arrow), 'an unguarded, standing player gets hit');
+    assert(Math.hypot(A.pos.x + 18, A.pos.z + 55) <= config.archer.leash + 0.01 && A.pos.y > 4, 'he stays at his post');
+    // an unaware archer sees farther than a guard
+    const far = level({ bossAI: false });
+    const B = far.enemies.find((e) => e.kind === 'archer');
+    for (const e of far.enemies) if (e !== B) e.perceptive = false;
+    place(far.player, -2, -48); // ~18 m away, in front of him: beyond a guard's sight
+    const ev2 = run(far, 240);
+    assert(evOf(ev2, 'alerted', B.id).length === 1, 'the lookout should spot you at 18 m');
+  });
+
+  test('archer: walls stop him shooting, and stop arrows', () => {
+    const { sim } = archerSim(-14, -78); // outside the compound, the outer wall in between
+    const ev = run(sim, 300);
+    assert(!has(ev, 'arrowFire'), 'no shot through the outer wall');
+    sim.arrows.push({ id: 99, from: 5, x: -14, y: 1.5, z: -68, vx: 0, vy: 0, vz: -30, t: 0, ox: -14, oz: -68 });
+    const ev2 = run(sim, 30);
+    assert(has(ev2, 'arrowStuck') && !has(ev2, 'playerHit'), 'the wall stops the arrow: ' + ev2.map((e) => e.type));
+  });
+
+  test('archer: block costs posture, a perfect deflect knocks the arrow away, a dodge lets it pass', () => {
+    const px = -6, pz = -40;
+    const H = arrowHitFrame(px, pz);
+    assert(H > 0, 'arrow should land');
+    const variant = (fn) => { const { sim } = archerSim(px, pz); const ev = run(sim, H + 3, (i) => fn(i)); return { sim, ev }; };
+    const perfect = variant((i) => (i === H - 2 ? press('deflect') : idle()));
+    assert(has(perfect.ev, 'arrowDeflect') && !has(perfect.ev, 'playerHit'), 'perfect deflect: ' + perfect.ev.map((e) => e.type));
+    const block = variant((i) => (i === H - 40 ? press('deflect') : i > H - 40 ? holdDeflect() : idle()));
+    assert(has(block.ev, 'arrowBlock') && block.sim.player.stats.posture > 0 && block.sim.player.stats.vitality === config.player.maxVitality, 'block: ' + block.ev.map((e) => e.type));
+    const dodge = variant((i) => (i === H - 5 ? press('dodge', { moveX: 1 }) : idle()));
+    assert(!dodge.ev.some((e) => e.type === 'playerHit'), 'dodge: the arrow should miss');
+  });
+
+  test('archer: climb the tower and kill him from behind', () => {
+    const sim = level({ bossAI: false });
+    const A = sim.enemies.find((e) => e.kind === 'archer');
+    for (const e of sim.enemies) if (e !== A) e.perceptive = false;
+    place(sim.player, A.pos.x - 1.3, A.pos.z, 4.2); sim.player.yaw = A.yaw; sim.player.groundY = 4.2;
+    const ev = run(sim, 80, (i) => (i === 2 ? crouch({ pressed: { attack: true } }) : crouch()));
+    assert(evOf(ev, 'stealthKill', A.id).length === 1, 'stealth kill on the archer: ' + ev.map((e) => e.type));
+    assert(A.state === 'dead', 'archer dead: ' + A.state);
+  });
+
   test('watchtower: climb the stairs to the top, walk off the edge and land', () => {
     const sim = level({ bossAI: false });
-    for (const e of sim.enemies) e.perceptive = false;
+    for (const e of sim.enemies) { e.perceptive = false; if (e.kind === 'archer') e.state = 'dead'; } // empty tower
     place(sim.player, -18, -63);
     run(sim, 92, () => makeInput({ moveY: 1 }));
     assert(sim.player.pos.y > 4.0, 'should be on top: y=' + sim.player.pos.y.toFixed(2));

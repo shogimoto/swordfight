@@ -10,7 +10,7 @@ import { buildDojo } from './world/dojo.js';
 import { buildOutdoor } from './world/outdoor.js';
 import { lockedTarget } from './combat/targets.js';
 import { createScreenFx } from './fx/screen.js';
-import { createFigure, posePlayer, poseBoss, bladeWorld, attackLow } from './fx/characters.js';
+import { createFigure, posePlayer, poseBoss, bladeWorld, attackLow, makeArrowMesh } from './fx/characters.js';
 import { whenFighterReady } from './fx/fighterMesh.js';
 import { createPadMenu } from './ui/padMenu.js';
 import { createTrail } from './fx/trail.js';
@@ -64,6 +64,7 @@ const LOOKS = {
   trainee: { robe: 0x3f5a8c, trim: 0xe6e0d0, skin: 0xc9a888, scale: 1.0 },
   guard: { robe: 0x6b5a45, trim: 0x2b2b2b, skin: 0xc29f80, scale: 1.0, strawHat: true },
   brute: { robe: 0x2c2f36, trim: 0x8b2a1e, skin: 0xa88466, scale: 1.3, hat: true },
+  archer: { robe: 0x55603e, trim: 0x2b2b2b, skin: 0xc29f80, scale: 1.0, strawHat: true, weapon: 'bow' },
   spear: { robe: 0x2e4a48, trim: 0xb8342a, skin: 0xd2b090, under: 0xcfc6b2, scale: 0.97, ponytail: true, headband: true, weapon: 'spear' },
 };
 let enemyViews = []; // { fig, trail, e }
@@ -134,7 +135,22 @@ function sprayKill(e) {
   v.flashT = config.fx.enemyFlash.duration;
 }
 const tmpDir = new THREE.Vector3();
-const threat = { low: 0, side: 0 }; // 0..1: how low the incoming attack is (player guard pose)
+const threat = { low: 0, side: 0 };
+// Arrows in flight / stuck (sim.arrows): a small pool of meshes, oriented along their velocity.
+const arrowMeshes = [], arrowFwd = new THREE.Vector3(0, 0, 1), arrowDir = new THREE.Vector3();
+function drawArrows(sim, alpha) {
+  const list = sim.arrows || [];
+  while (arrowMeshes.length < list.length) { const m = makeArrowMesh(); scene.add(m); arrowMeshes.push(m); }
+  for (let i = 0; i < arrowMeshes.length; i++) {
+    const m = arrowMeshes[i], a = list[i];
+    m.visible = !!a;
+    if (!a) continue;
+    const back = a.done ? 0 : (1 - alpha) / 60; // interpolate between fixed steps
+    arrowDir.set(a.vx, a.vy, a.vz).normalize();
+    m.position.set(a.x - a.vx * back, a.y - a.vy * back, a.z - a.vz * back).addScaledVector(arrowDir, -0.85 + (a.done ? 0.25 : 0)); // tip at the sim point
+    m.quaternion.setFromUnitVectors(arrowFwd, arrowDir);
+  }
+} // 0..1: how low the incoming attack is (player guard pose)
 window.__dojo.threat = threat;
 function handleEvent(e) {
   const sim = state.sim;
@@ -142,6 +158,11 @@ function handleEvent(e) {
   if (e.shake) rig.addShake(e.shake);
   switch (e.type) {
     case 'perfectDeflect': devices.rumble(0.35, 70); sfx.perfect(); sparks.burst('perfect', e.at); screenFx.flash(0.35, '#fff6e0'); break;
+    case 'arrowDraw': sfx.bowDraw(); break;
+    case 'arrowFire': sfx.bowRelease(); break;
+    case 'arrowBlock': devices.rumble(0.2, 60); sfx.block(); sparks.burst('block', e.at); break;
+    case 'arrowDeflect': devices.rumble(0.35, 70); sfx.perfect(); sparks.burst('perfect', e.at); screenFx.flash(0.25, '#fff6e0'); break;
+    case 'arrowStuck': sfx.arrowThunk(); break;
     case 'block': devices.rumble(0.2, 60); sfx.block(); sparks.burst('block', e.at); break; // you block
     case 'bossBlock': sfx.enemyBlock(e.kind === 'spear'); sparks.burst('block', e.at); break; // your hit is blocked
     case 'bossDeflect': sfx.enemyDeflect(e.kind === 'spear'); sparks.burst('perfect', e.at); break; // he/she deflects YOU
@@ -159,7 +180,7 @@ function handleEvent(e) {
       else setTimeout(() => sfx.swing(e.move === 'overhead' || e.move === 'slashC'), Math.max(0, (e.startup - 6) * 16.7));
       break;
     case 'postureBreak': devices.rumble(e.who === 'player' ? 0.9 : 0.5, 220); sfx.postureBreak(); sparks.burst('perfect', e.at); screenFx.shockwave(e.at, e.who === 'boss' ? 0xffc070 : 0xff5040); if (e.who === 'player') hud.showBanner('Posture broken', 900, 'red'); break;
-    case 'deathblow': devices.rumble(0.9, 260); sprayKill(e); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.6, '#ff2a10'); screenFx.shockwave(e.at, 0xff3020); if (e.kind !== 'guard') hud.showBanner('Deathblow', 1600, 'red big'); break;
+    case 'deathblow': devices.rumble(0.9, 260); sprayKill(e); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.6, '#ff2a10'); screenFx.shockwave(e.at, 0xff3020); if (e.kind !== 'guard' && e.kind !== 'archer') hud.showBanner('Deathblow', 1600, 'red big'); break;
     case 'stealthKill': devices.rumble(0.7, 200); sprayKill(e); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.45, '#ff2a10'); hud.showBanner(e.aerial ? 'Plunging deathblow' : 'Stealth deathblow', 1300, 'red'); break;
     case 'mikiri': sfx.mikiri(); sparks.burst('dust', e.at); hud.showBanner('Mikiri counter', 900); break;
     case 'jumpKick': sfx.kick(); sparks.burst('dust', e.at); break;
@@ -233,6 +254,7 @@ const loop = createLoop({
       lerpBody(v.fig, e);
       const bp = poseBoss(v.fig, e, dt);
       v.fig.bladeMat.emissive.setRGB(bp.glow * 0.9, bp.glow * 0.75, bp.glow * 0.5);
+      if (v.fig.bow) v.fig.bow.userData.nocked.material.emissive.setRGB(bp.glow * 1.2, bp.glow, bp.glow * 0.6); // release glint
       if (v.fig.mesh) { // white hit flash (config.fx.enemyFlash)
         v.flashT = Math.max(0, (v.flashT || 0) - Math.min(dt, 1 / 30));
         const F = config.fx.enemyFlash, k = v.flashT > 0 ? F.intensity * (v.flashT / Math.max(0.01, F.duration)) : 0;
@@ -241,6 +263,7 @@ const loop = createLoop({
       bladeWorld(v.fig, tmpA, tmpB); v.trail.push(tmpA, tmpB, bp.trail);
       if (bp.trail) cutScreen(tmpB);
     }
+    drawArrows(sim, a);
     sparks.update(dt);
     blood.update(dt);
     dojo.update(dt, state.time, playerFig.root.position);

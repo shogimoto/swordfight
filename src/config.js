@@ -405,6 +405,52 @@ const spearStrings = {
 };
 config.spear = { ...deepMerge(JSON.parse(JSON.stringify(config.boss)), spearOverrides), moves: spearOverrides.moves, strings: spearStrings }; // her own move list only
 
+// The archer on the watchtower: shoots from range, fights weakly with a short blade if you reach
+// him. Arrows fly straight at where you were when he let go: step aside, put a wall between you,
+// or deflect them (a well-timed deflect knocks the arrow away). One deathblow.
+const archerOverrides = {
+  name: 'Watchtower archer',
+  maxVitality: 50,
+  maxPosture: 45,
+  walkSpeed: 1.8,
+  runSpeed: 3.0,
+  strafeSpeed: 1.2,
+  deflectAfterBlocks: 3,
+  armorWhileAttacking: false,
+  brokenFrames: 160,
+  deathblowsToKill: 1,
+  patrolSpeed: 0.8,
+  sightRange: 26, // a lookout: sees farther than the guards while unaware...
+  alertedSightRange: 32, // ...and while alerted
+  leash: 1.2, // metres he strays from his post (he never leaves the tower top)
+  ai: { attackChance: 0.3, afterStringRest: [30, 60] },
+  moves: {
+    slashA: { startup: 22, damage: 8, postureDmg: 12, deflectPosture: 16, range: 2.4 },
+    slashB: { startup: 20, damage: 8, postureDmg: 12, deflectPosture: 16, range: 2.4 },
+  },
+  bow: {
+    minRange: 3.2, // closer than this he draws his blade instead
+    range: 32, // farthest shot
+    drawFrames: 54, // aiming / drawing: the telegraph (glint at the end). He tracks you while drawing
+    trackDegPerSec: 200, // how quickly his aim follows you while drawing
+    releaseLock: 10, // last frames of the draw where the aim is fixed (you can step out of the line)
+    reloadFrames: 70, // after a shot before the next draw
+    firstShotDelay: 20, // frames after spotting you before the first draw
+    arrowSpeed: 30, // m/s
+    arrowLife: 90, // frames before a missed arrow disappears
+    damage: 14,
+    postureDmg: 14, // to you when you block it (a share, like a sword hit)
+    deflectSelfPosture: 0.1, // share of postureDmg you still take on a perfect deflect
+    hitRadius: 0.45, // how close an arrow must pass to hit you
+  },
+};
+const archerStrings = {
+  single: { moves: ['slashA'], range: [0, 2.8], weight: 2 },
+  double: { moves: ['slashA', 'slashB'], range: [0, 2.8], weight: 1 },
+  counter: { moves: ['slashA'], range: [0, 99], weight: 0 },
+};
+config.archer = { ...deepMerge(JSON.parse(JSON.stringify(config.guard)), archerOverrides), moves: { slashA: { ...config.guard.moves.slashA, ...archerOverrides.moves.slashA }, slashB: { ...config.guard.moves.slashB, ...archerOverrides.moves.slashB } }, strings: archerStrings };
+
 // ----------------------------------------------------------------------------
 //  Stealth (Milestone 3). Enemies fill an awareness meter while they can see you:
 //  0 = unaware, suspicious at `suspiciousAt`, alerted at 1.

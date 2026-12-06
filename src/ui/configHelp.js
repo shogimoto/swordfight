@@ -156,6 +156,22 @@ const EXACT = {
   'camera.shoulder': 'How far right of you the camera sits so you don\'t block your view of him.',
   'camera.lockOnRange': 'Max distance at which lock-on grabs him.',
   'camera.followLerp': 'How tightly the camera follows. Higher = stiffer, lower = floatier.',
+  'boss.sightRange': 'How far he can see you while unaware (metres). The archer is a lookout and sees farther than the guards.',
+  'boss.alertedSightRange': 'How far he keeps seeing you once alerted (metres).',
+  'boss.leash': 'How far he strays from his post (metres). The archer stays on the tower top.',
+  'boss.bow.minRange': 'Closer than this he stops shooting and draws his blade.',
+  'boss.bow.range': 'Farthest distance he shoots from (metres). Walls and buildings block his line.',
+  'boss.bow.drawFrames': 'Frames he aims and draws before releasing: the telegraph. The glint shows near the end.',
+  'boss.bow.trackDegPerSec': 'How quickly his aim follows you while he draws (deg/s).',
+  'boss.bow.releaseLock': 'Last frames of the draw where his aim is fixed: step aside now and the arrow misses.',
+  'boss.bow.reloadFrames': 'Frames after a shot before he starts the next draw.',
+  'boss.bow.firstShotDelay': 'Frames after he spots you before the first draw.',
+  'boss.bow.arrowSpeed': 'Arrow speed in m/s. Slower = more time to react.',
+  'boss.bow.arrowLife': 'Frames a missed arrow keeps flying before it disappears.',
+  'boss.bow.damage': 'Health damage an arrow does when it hits you.',
+  'boss.bow.postureDmg': 'Posture an arrow costs you when you block it (you take a share of it).',
+  'boss.bow.deflectSelfPosture': 'Share of postureDmg you still take when you perfect-deflect an arrow.',
+  'boss.bow.hitRadius': 'How close an arrow must pass to hit you (metres). Bigger = harder to sidestep.',
 };
 
 const PATTERNS = {
@@ -204,7 +220,7 @@ export function describeConfig(path, config) {
   let key = path.join('.');
   if (key.startsWith('trainee.')) key = 'boss.' + key.slice(8); // same meaning
   if (key.startsWith('boss2.')) key = 'boss.' + key.slice(6); // phase 2
-  for (const k of ['guard.', 'brute.', 'spear.']) if (key.startsWith(k)) key = 'boss.' + key.slice(k.length);
+  for (const k of ['guard.', 'brute.', 'spear.', 'archer.']) if (key.startsWith(k)) key = 'boss.' + key.slice(k.length);
   let tip = EXACT[key];
   if (!tip) for (const [pat, t] of Object.entries(PATTERNS)) if (match(pat, key.split('.'))) { tip = t; break; }
   // nicer labels for mix-up weights: "branch → slashC"

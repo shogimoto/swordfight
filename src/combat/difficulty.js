@@ -25,6 +25,7 @@ export function resolveOpponentCfg(name, difficulty) {
     mv.damage *= m.bossDamageMult;
   }
   c.ai.attackChance *= m.attackChanceMult;
+  if (c.bow) c.bow.drawFrames = Math.round(c.bow.drawFrames * m.bossStartupMult); // slower aim (damage: sim.mods)
   cache.set(name, c);
   return c;
 }

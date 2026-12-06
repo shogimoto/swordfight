@@ -112,15 +112,53 @@ export function createFigure(look) {
   sheath.rotation.set(0.38, Math.PI + 0.12, 0, 'YXZ');
   torso.add(sheath);
   if (!spear) sheath.add(swordParts.saya.clone()); // the spear has no scabbard
+  const bow = look.weapon === 'bow' ? makeBow(armL) : null; // the archer: bow in the left hand
 
   root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   root.scale.setScalar(scale);
 
   const tipLocal = new THREE.Vector3(0, 0, spear ? 2.38 : 1.1);
   const baseLocal = new THREE.Vector3(0, 0, spear ? 1.85 : 0.2);
-  const fig = { spear, root, body, torso, armR, armL, hand, sword, blade, bladeMat, legs, tipLocal, baseLocal, walkPhase: 0, sheath, sheathed: false, sheathT: 0, hinge: {}, mesh: null };
+  const fig = { spear, bow, bowDraw: 0, meleeT: 0, root, body, torso, armR, armL, hand, sword, blade, bladeMat, legs, tipLocal, baseLocal, walkPhase: 0, sheath, sheathed: false, sheathT: 0, hinge: {}, mesh: null };
   whenFighterReady(() => attachFighterMesh(fig, look));
   return fig;
+}
+
+// Yumi-like bow held in the left hand: an arc (limbs up and down, bulging toward the target), a
+// string whose middle follows fig.bowDraw, and an arrow on the string while aiming.
+export const ARROW_LEN = 0.85;
+const arrowGeo = (() => {
+  const shaft = new THREE.CylinderGeometry(0.006, 0.006, ARROW_LEN, 4); shaft.rotateX(Math.PI / 2); shaft.translate(0, 0, ARROW_LEN / 2);
+  const head = new THREE.ConeGeometry(0.014, 0.07, 4); head.rotateX(Math.PI / 2); head.translate(0, 0, ARROW_LEN + 0.03);
+  const f1 = new THREE.BoxGeometry(0.002, 0.03, 0.12); f1.translate(0, 0.012, 0.08);
+  const f2 = new THREE.BoxGeometry(0.03, 0.002, 0.12); f2.translate(0.012, 0, 0.08);
+  return mergeGeos([shaft, head, f1, f2], [0x8a6a44, 0x9aa0a8, 0xe8e2d4, 0xe8e2d4]);
+})();
+const arrowMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.2 });
+export function makeArrowMesh() { const m = new THREE.Mesh(arrowGeo, arrowMat); m.castShadow = true; return m; } // points along +Z
+function makeBow(armL) {
+  const R = 0.78, arc = Math.PI * 0.72;
+  const g = new THREE.TorusGeometry(R, 0.013, 5, 18, arc);
+  g.rotateZ(-arc / 2); g.rotateY(-Math.PI / 2); g.translate(0, 0, -R); // grip at the origin, limbs up/down, belly toward +Z
+  const bow = new THREE.Group();
+  bow.position.z = 0.5; // in the left hand
+  armL.add(bow);
+  bow.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x2a1a12, roughness: 0.5 })));
+  const tipY = R * Math.sin(arc / 2), tipZ = R * Math.cos(arc / 2) - R;
+  const pos = new Float32Array([0, tipY, tipZ, 0, 0, tipZ, 0, -tipY, tipZ]);
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const string = new THREE.Line(sg, new THREE.LineBasicMaterial({ color: 0xd8d0bc }));
+  bow.add(string);
+  const nocked = makeArrowMesh(); nocked.material = arrowMat.clone(); nocked.visible = false; bow.add(nocked); // own material: the release glint
+  bow.userData = { string, pos, tipZ, nocked };
+  return bow;
+}
+function updateBow(fig) {
+  const u = fig.bow.userData, k = fig.bowDraw;
+  const z = u.tipZ - 0.5 * k; // the string's middle drawn back toward the archer
+  u.pos[5] = z; u.string.geometry.attributes.position.needsUpdate = true;
+  u.nocked.visible = k > 0.02;
+  u.nocked.position.set(0.02, 0, z);
 }
 
 // Shared sword / saya geometry (merged per material: one draw call each).
@@ -380,6 +418,30 @@ export function poseBoss(fig, b, dt = 1 / 60) {
       pose = { ...POSES.neutral, lean: 1.2, crouch: 0.9, pitch: 1.2 };
       extra.bodyPitch = 0.6;
       break;
+  }
+  if (fig.bow) {
+    // The archer: sword only while fighting up close; otherwise it stays in the saya and the
+    // right hand draws the bow. aim: left arm points at you (bow), right hand pulls to the cheek.
+    if (b.state === 'attack' || b.state === 'block') fig.meleeT = 2;
+    fig.meleeT = Math.max(0, fig.meleeT - dt);
+    const melee = fig.meleeT > 0 || b.state === 'attack';
+    setSheathed(fig, !melee);
+    let draw = 0;
+    if (b.state === 'aim') {
+      const D = b.cfg.bow.drawFrames;
+      draw = clamp((b.t - 8) / Math.max(1, D - 18), 0, 1);
+      const ap = -(b.aimPitch || 0); // + = aiming down
+      pose = { yaw: 1.25, pitch: -0.25 + ap * 0.8, reach: -0.15 - 0.15 * draw, lean: -0.05, twist: -0.75, crouch: 0.08, lPitch: ap - 0.05, lYaw: 0.8 };
+      extra.legs = [0.25, -0.25];
+    } else if (!melee && (b.state === 'idle' || b.state === 'approach' || b.state === 'strafe' || b.state === 'rest')) {
+      pose = { yaw: 0.6, pitch: 0.9, reach: 0, lean: 0, twist: -0.3, crouch: 0.04, lPitch: 0.2, lYaw: 0.5 }; // bow ready, low
+    } else if (!melee && (b.state === 'patrol' || b.state === 'dormant' || b.state === 'investigate' || b.state === 'search')) {
+      pose = { ...POSES.sheathed, lPitch: 1.1, lYaw: 0.1 }; // bow hangs at his side
+    }
+    fig.bowDraw += (draw - fig.bowDraw) * Math.min(1, dt * (draw > fig.bowDraw ? 12 : 30));
+    updateBow(fig);
+    applyPose(fig, pose, extra);
+    return { trail, glow: b.state === 'aim' ? clamp((b.t - (b.cfg.bow.drawFrames - 14)) / 10, 0, 1) : glow };
   }
   if (fig.spear) {
     // no scabbard: unaware she carries the spear upright; in a fight, idle and walking use her stance

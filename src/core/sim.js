@@ -14,6 +14,7 @@ import { buildWorld, groundAt, LEVEL, pathX } from '../world/level.js';
 import { difficultyMods } from '../combat/difficulty.js';
 import { updatePerception, alert } from '../stealth/perception.js';
 import { dist2D } from './math.js';
+import { updateArrows } from '../combat/arrows.js';
 
 export function createSim({ seed = 1234, bossAI = true, player = [0, -4], boss = [0, 3], opponent = 'boss', difficulty = 'normal', mode = 'duel', spawnAt = null } = {}) {
   const world = buildWorld(mode);
@@ -30,6 +31,8 @@ export function createSim({ seed = 1234, bossAI = true, player = [0, -4], boss =
     world,
     events: [],
     enemies: [],
+    arrows: [], // in flight or stuck (src/combat/arrows.js)
+    nextArrowId: 0,
     checkpoint: spawnAt,
     onDeathblow: performDeathblow,
     onJumpKick: performJumpKick,
@@ -40,7 +43,7 @@ export function createSim({ seed = 1234, bossAI = true, player = [0, -4], boss =
   if (mode === 'level') {
     LEVEL.enemies.forEach((d, i) => {
       sim.enemies.push(createBoss(d.x, d.z, d.kind, difficulty, {
-        id: i, yaw: d.yaw, patrol: d.patrol, dormant: d.dormant,
+        id: i, yaw: d.yaw, patrol: d.patrol, dormant: d.dormant, y: d.y,
         perceptive: !d.dormant, awareness: 'unaware',
       }));
     });
@@ -87,6 +90,7 @@ export function stepSim(sim, input) {
   }
   for (const e of sim.enemies) if (e.state !== 'dead') resolveBossAttack(sim, e);
   resolvePlayerAttack(sim);
+  updateArrows(sim);
 
   // bodies
   for (const e of sim.enemies) {
@@ -164,6 +168,7 @@ export function hashSim(sim) {
   const nums = [sim.frame, sim.activeFrame, sim.hitstop, sim.rng.state, sim.world.wallBroken ? 1 : 0, sim.world.doorSealed ? 1 : 0,
     p.pos.x, p.pos.y, p.pos.z, p.yaw, p.t, p.stats.vitality, p.stats.posture, p.guardT, p.combo];
   let str = '';
+  for (const a of sim.arrows) nums.push(a.x, a.y, a.z, a.t);
   for (const b of sim.enemies) {
     nums.push(b.pos.x, b.pos.z, b.yaw, b.t, b.stats.vitality, b.stats.posture, b.deathblows, b.turtle, b.meter);
     str += b.state + (b.moveName || '') + b.awareness;
