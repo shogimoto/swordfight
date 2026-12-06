@@ -299,6 +299,15 @@ await page.waitForFunction((t) => window.__dojo.game.time > t + 1.2, tc, { timeo
 const cam = await page.evaluate(() => { const c = window.__dojo.camera.position, P = window.__dojo.game.sim.player.pos; return { y: c.y, d: Math.hypot(c.x - P.x, c.z - P.z), py: P.y }; });
 cam.py > 4 && cam.y < 6.7 && cam.y > 4.6 && cam.d > 0.5 ? ok(`camera on the watchtower stays under its roof (y ${cam.y.toFixed(2)}, ${cam.d.toFixed(1)} m behind you)`) : fail('tower camera', JSON.stringify(cam));
 
+// --- fallen enemies lie still (no walk cycle on a corpse) ------------------------------------------
+{
+  await page.evaluate(() => { const s = window.__dojo.game.sim; for (const e of s.enemies) { e.state = 'dead'; e.t = 0; e.walking = 3; } });
+  const legs = () => page.evaluate(() => window.__dojo.enemyViews().map((v) => v.fig.legs.map((l) => l.rotation.x.toFixed(4)).join()).join('|'));
+  await page.waitForTimeout(300);
+  const l0 = await legs(); await page.waitForTimeout(600); const l1 = await legs();
+  l0 === l1 ? ok('fallen enemies lie still (legs do not move)') : fail('corpse legs', l0 + ' vs ' + l1);
+}
+
 // --- errors & network --------------------------------------------------------
 external.length === 0 ? ok('no external requests') : fail('no external requests', external.join(', '));
 const realErrors = errors.filter((e) => !/pointer ?lock/i.test(e));

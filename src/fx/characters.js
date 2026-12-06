@@ -172,7 +172,7 @@ const shieldParts = (() => {
 })();
 function makeShield(armL) {
   const g = new THREE.Group();
-  g.position.set(0.02, -0.05, 0.3); // strapped to the forearm, board facing out along the arm
+  g.position.set(0.02, -0.05, 0.62); // held by its grip, the board just beyond the fist (the hand stays behind it)
   g.add(shieldParts.clone());
   armL.add(g);
   return g;
@@ -381,8 +381,10 @@ export function posePlayer(fig, p, { calm = false, dt = 1 / 60, guardLow = 0, gu
   return { trail, glow: 0 };
 }
 
+const LEGS_STILL = new Set(['dead', 'deathblown', 'broken', 'stagger', 'hitstun', 'throw', 'block', 'aim', 'dormant']);
 export function poseBoss(fig, b, dt = 1 / 60) {
-  const walk = b.state === 'approach' || b.state === 'strafe' || b.walking > 0;
+  // only a living, standing enemy walks (corpses and the reeling keep their legs still)
+  const walk = (b.state === 'approach' || b.state === 'strafe' || b.walking > 0) && !LEGS_STILL.has(b.state);
   if (walk) fig.walkPhase += b.state === 'approach' ? 0.2 : b.walking > 0 && b.walking < 1.6 ? 0.11 : 0.14;
   const legs = walk ? [Math.sin(fig.walkPhase) * 0.6, -Math.sin(fig.walkPhase) * 0.6] : [0, 0];
   let pose = POSES.rest, extra = { legs }, trail = false, glow = 0;

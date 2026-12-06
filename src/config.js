@@ -471,15 +471,15 @@ const shieldOverrides = {
   patrolSpeed: 1.0,
   ai: { closeRange: 2.2, midRange: 5.0, attackChance: 0.32, afterStringRest: [26, 56] },
   moves: {
-    jab:  { startup: 18, active: 4, recovery: 22, link: 6, range: 2.5, arc: 40,  damage: 12, postureDmg: 16, deflectPosture: 14, lunge: 1.6, track: 130 },
-    jab2: { startup: 14, active: 4, recovery: 24, link: 6, range: 2.5, arc: 40,  damage: 12, postureDmg: 16, deflectPosture: 14, lunge: 1.8, track: 120 },
-    bash: { startup: 16, active: 5, recovery: 26, link: 7, range: 1.9, arc: 100, damage: 6,  postureDmg: 34, deflectPosture: 10, lunge: 3.5, track: 140 },
-    chop: { startup: 28, active: 6, recovery: 30, link: 8, range: 2.4, arc: 90,  damage: 18, postureDmg: 26, deflectPosture: 20, lunge: 2.0, track: 110 },
+    jab:  { startup: 18, active: 4, recovery: 22, link: 6, range: 2.5, arc: 40,  damage: 12, postureDmg: 16, deflectPosture: 18, lunge: 1.6, track: 130 },
+    jab2: { startup: 14, active: 4, recovery: 24, link: 6, range: 2.5, arc: 40,  damage: 12, postureDmg: 16, deflectPosture: 18, lunge: 1.8, track: 120 },
+    bash: { startup: 16, active: 5, recovery: 26, link: 7, range: 1.9, arc: 100, damage: 6,  postureDmg: 34, deflectPosture: 14, lunge: 3.5, track: 140 },
+    chop: { startup: 28, active: 6, recovery: 30, link: 8, range: 2.4, arc: 90,  damage: 18, postureDmg: 26, deflectPosture: 26, lunge: 2.0, track: 110 },
   },
   shield: {
     frontArc: 150, // degrees in front of him that the shield covers
-    postureMult: 0.55, // share of your hit's posture damage he takes when the shield stops it
-    bashAfterBlocks: 4, // after this many blocked hits in a row he shoves you with the shield (you recoil)
+    postureMult: 0.9, // share of your hit's posture damage he takes when the shield stops it
+    bashAfterBlocks: 5, // after this many blocked hits in a row he shoves you with the shield (you recoil)
     bashPushPosture: 18, // posture that shove costs you
   },
 };

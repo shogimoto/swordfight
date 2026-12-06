@@ -164,6 +164,7 @@ export function updateEnemy(sim, b) {
   if (sim.activeFrame - b.lastBlockAt > 90) b.blockStreak = 0;
 
   b.t++;
+  b.walking = 0; // set again below by whatever moves him this frame (drives the walk cycle)
   switch (b.state) {
     case 'dormant':
     case 'patrol':

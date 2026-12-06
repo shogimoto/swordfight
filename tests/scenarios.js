@@ -570,6 +570,22 @@ export function scenarios(api) {
     assert(evOf(ev, 'shieldBash', S.id).length === 1, 'shove after ' + config.shield.shield.bashAfterBlocks + ' blocks: ' + ev.map((e) => e.type));
   });
 
+  test('shield-bearer: without flanking, steady hits on the shield still break his guard', () => {
+    const { sim, S } = shieldSim(0);
+    let broke = -1;
+    run(sim, 26 * 24, (i) => {
+      sim.player.stats.vitality = 100; sim.player.stats.posture = 0;
+      if (broke < 0 && S.state === 'broken') broke = i;
+      return i % 26 === 0 && S.state !== 'broken' ? press('attack') : idle();
+    });
+    assert(broke > 0, 'his posture should break from frontal pressure (posture ' + S.stats.posture.toFixed(1) + ')');
+    const d = shieldSim(0); d.sim.boss = d.S; forceBossString(d.sim, 'poke', 'stop');
+    let H = -1; const probe = shieldSim(0); probe.sim.boss = probe.S; forceBossString(probe.sim, 'poke', 'stop');
+    for (let i = 0; i < 120 && H < 0; i++) if (has(step(probe.sim, idle()), 'playerHit')) H = i;
+    const ev = run(d.sim, H + 1, (i) => (i === H - 2 ? press('deflect') : idle()));
+    assert(has(ev, 'perfectDeflect') && near(d.S.stats.posture, config.shield.moves.jab.deflectPosture), 'deflecting his jab costs him ' + config.shield.moves.jab.deflectPosture);
+  });
+
   test('shield-bearer: flank him (or come from behind) and the hit lands; break his posture for a deathblow', () => {
     for (const ang of [100, 180]) {
       const { sim, S } = shieldSim(ang);
