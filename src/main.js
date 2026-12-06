@@ -63,6 +63,7 @@ try { saved = { mode: localStorage.getItem('dojo-mode') || 'level', easy: localS
 const state = { mode: params.get('mode') || params.get('opponent') || saved.mode, easy: params.has('easy') || saved.easy, checkpoint: null, time: 0, sim: null, paused: true, showFrames: params.has('frames'), tweakOpen: false, started: false, counts: {} };
 window.__dojo.renderer = renderer;
 window.__dojo.game = state;
+window.__dojo.rig = rig;
 
 function buildEnemyViews(sim) {
   for (const v of enemyViews) { scene.remove(v.fig.root); v.trail.dispose(); }

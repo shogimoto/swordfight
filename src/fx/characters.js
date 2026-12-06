@@ -6,7 +6,10 @@ import { lerp, clamp } from '../core/math.js';
 
 // Sword-arm key poses: yaw (+ = toward the fighter's left), pitch (- = up), reach (m along forward), lean.
 const POSES = {
-  rest:    { yaw: -0.45, pitch: -0.55, reach: 0.0, lean: 0.0, twist: 0.0, crouch: 0 },
+  // Relaxed idle: arm hangs at the right side, wrist turns the blade forward and down (tip low, off to the side).
+  rest:    { yaw: -0.3, pitch: 1.2, reach: 0.0, lean: 0.0, twist: 0.0, crouch: 0, wrist: -0.85, wristYaw: 0.15 },
+  // Neutral arm used as a base by one-off state poses (hit reactions, dodge, kicks); no wrist turn.
+  neutral: { yaw: -0.45, pitch: -0.55, reach: 0.0, lean: 0.0, twist: 0.0, crouch: 0 },
   guard:   { yaw: 0.55, pitch: -0.95, reach: 0.05, lean: 0.05, twist: 0.25, crouch: 0.05 },
   slashR:  { wind: { yaw: -2.0, pitch: -0.7, reach: -0.1, lean: -0.05, twist: -0.6 }, end: { yaw: 1.5, pitch: -0.05, reach: 0.15, lean: 0.18, twist: 0.6 } },
   slashL:  { wind: { yaw: 1.7, pitch: -0.9, reach: -0.1, lean: -0.05, twist: 0.6 }, end: { yaw: -1.6, pitch: 0.1, reach: 0.15, lean: 0.18, twist: -0.55 } },
@@ -125,7 +128,7 @@ export function createFigure({ robe, trim, skin = 0xc9a888, scale = 1, hat = fal
 
 function mix(a, b, k) {
   const o = {};
-  for (const key of ['yaw', 'pitch', 'reach', 'lean', 'twist', 'crouch']) o[key] = lerp(a[key] ?? 0, b[key] ?? 0, k);
+  for (const key of ['yaw', 'pitch', 'reach', 'lean', 'twist', 'crouch', 'wrist', 'wristYaw']) o[key] = lerp(a[key] ?? 0, b[key] ?? 0, k);
   return o;
 }
 const easeOut = (k) => 1 - (1 - k) * (1 - k);
@@ -148,6 +151,7 @@ function swingPose(anim, t, startup, active, recovery, hold = null) {
 function applyPose(fig, pose, extra = {}) {
   fig.armR.rotation.set(pose.pitch, pose.yaw, 0, 'YXZ');
   fig.armR.position.z = 0.05 + pose.reach;
+  fig.sword.rotation.set(pose.wrist || 0, pose.wristYaw || 0, 0, 'YXZ');
   fig.armL.rotation.set(pose.pitch * 0.7 + 0.3, pose.yaw * 0.5 - 0.6, 0, 'YXZ');
   fig.torso.rotation.set(pose.lean * 0.8, pose.twist, extra.roll || 0, 'YXZ');
   const cr = (pose.crouch || 0) + (extra.crouch || 0);
@@ -176,23 +180,23 @@ export function posePlayer(fig, p, alphaPos) {
       break;
     }
     case 'dodge': {
-      pose = { ...POSES.rest, lean: 0.25, crouch: 0.15 };
+      pose = { ...POSES.neutral, lean: 0.25, crouch: 0.15 };
       extra.legs = [0.5, -0.4];
       break;
     }
     case 'air': case 'kick': {
-      pose = { ...POSES.rest, crouch: 0.0, pitch: -0.9 };
+      pose = { ...POSES.neutral, crouch: 0.0, pitch: -0.9 };
       extra.legs = p.state === 'kick' ? [-1.2, 0.3] : [0.5, 0.7];
       break;
     }
     case 'hitstun': case 'recoil':
-      pose = { ...POSES.rest, lean: -0.35, pitch: -1.2, yaw: 0.8 };
+      pose = { ...POSES.neutral, lean: -0.35, pitch: -1.2, yaw: 0.8 };
       break;
     case 'guardbroken':
-      pose = { ...POSES.rest, lean: 0.5, crouch: 0.35, pitch: 0.9, yaw: 0.2 };
+      pose = { ...POSES.neutral, lean: 0.5, crouch: 0.35, pitch: 0.9, yaw: 0.2 };
       break;
     case 'mikiri':
-      pose = { ...POSES.rest, lean: 0.35, crouch: 0.25, pitch: 0.3 };
+      pose = { ...POSES.neutral, lean: 0.35, crouch: 0.25, pitch: 0.3 };
       extra.legs = [0.8, -0.3];
       break;
     case 'deathblow': {
@@ -201,17 +205,17 @@ export function posePlayer(fig, p, alphaPos) {
       break;
     }
     case 'land':
-      pose = { ...POSES.rest, crouch: 0.2 };
+      pose = { ...POSES.neutral, crouch: 0.2 };
       break;
     case 'grabbed': {
       const k = p.t / Math.max(1, p.stun);
-      pose = k < 0.5 ? { ...POSES.rest, lean: -0.6, pitch: -1.4, yaw: 1.0 } : { ...POSES.rest, lean: 0.6, crouch: 0.5, pitch: 0.8 };
+      pose = k < 0.5 ? { ...POSES.neutral, lean: -0.6, pitch: -1.4, yaw: 1.0 } : { ...POSES.neutral, lean: 0.6, crouch: 0.5, pitch: 0.8 };
       extra.bodyPitch = k < 0.5 ? -0.3 : 0.4;
       extra.legs = [0.6, -0.6];
       break;
     }
     case 'dead':
-      pose = { ...POSES.rest, lean: 0.4, crouch: 0.6, pitch: 1.0 };
+      pose = { ...POSES.neutral, lean: 0.4, crouch: 0.6, pitch: 1.0 };
       extra.bodyPitch = 0.3;
       break;
   }
@@ -238,7 +242,7 @@ export function poseBoss(fig, b) {
       pose = POSES.guard;
       break;
     case 'dormant': // kneeling in meditation
-      pose = { ...POSES.rest, crouch: 0.7, pitch: 0.9, yaw: -0.2, lean: 0.05 };
+      pose = { ...POSES.neutral, crouch: 0.7, pitch: 0.9, yaw: -0.2, lean: 0.05 };
       extra.legs = [1.5, 1.5];
       break;
     case 'investigate':
@@ -251,18 +255,18 @@ export function poseBoss(fig, b) {
       break;
     }
     case 'hitstun':
-      pose = { ...POSES.rest, lean: -0.3, pitch: -1.1, yaw: 0.8 };
+      pose = { ...POSES.neutral, lean: -0.3, pitch: -1.1, yaw: 0.8 };
       break;
     case 'stagger':
-      pose = { ...POSES.rest, lean: -0.45, pitch: -1.6, yaw: 1.2, crouch: 0.1 };
+      pose = { ...POSES.neutral, lean: -0.45, pitch: -1.6, yaw: 1.2, crouch: 0.1 };
       break;
     case 'broken':
-      pose = { ...POSES.rest, lean: 0.55, crouch: 0.4, pitch: 1.0, yaw: 0.4 };
+      pose = { ...POSES.neutral, lean: 0.55, crouch: 0.4, pitch: 1.0, yaw: 0.4 };
       extra.legs = [0.6, -0.2];
       break;
     case 'deathblown': {
       const k = b.t / Math.max(1, b.stun);
-      pose = { ...POSES.rest, lean: 0.55 + k * 0.4, crouch: 0.4 + k * 0.4, pitch: 1.2, yaw: 0.4 };
+      pose = { ...POSES.neutral, lean: 0.55 + k * 0.4, crouch: 0.4 + k * 0.4, pitch: 1.2, yaw: 0.4 };
       extra.legs = [1.2, 0.2];
       break;
     }
@@ -270,7 +274,7 @@ export function poseBoss(fig, b) {
       pose = mix(POSES.rest, POSES.guard, 0.3);
       break;
     case 'dead':
-      pose = { ...POSES.rest, lean: 1.2, crouch: 0.9, pitch: 1.2 };
+      pose = { ...POSES.neutral, lean: 1.2, crouch: 0.9, pitch: 1.2 };
       extra.bodyPitch = 0.6;
       break;
   }
