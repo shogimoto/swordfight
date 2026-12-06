@@ -162,7 +162,8 @@ const loop = createLoop({
     };
     state.time += dt;
     lerpBody(playerFig, p);
-    const pp = posePlayer(playerFig, p);
+    const calm = sim.mode === 'level' && !sim.enemies.some((e) => e.awareness === 'alerted' && e.state !== 'dead' && e.state !== 'dormant');
+    const pp = posePlayer(playerFig, p, { calm: calm && !p.lockOn, dt });
     bladeWorld(playerFig, tmpA, tmpB); playerTrail.push(tmpA, tmpB, pp.trail);
     if (pp.trail) cutScreen(tmpB);
     for (const v of enemyViews) {
@@ -171,7 +172,7 @@ const loop = createLoop({
       v.fig.root.visible = e.state !== 'dead' || e.t < 240;
       if (!near) { v.fig.root.visible = false; continue; }
       lerpBody(v.fig, e);
-      const bp = poseBoss(v.fig, e);
+      const bp = poseBoss(v.fig, e, dt);
       v.fig.bladeMat.emissive.setRGB(bp.glow * 0.9, bp.glow * 0.75, bp.glow * 0.5);
       bladeWorld(v.fig, tmpA, tmpB); v.trail.push(tmpA, tmpB, bp.trail);
       if (bp.trail) cutScreen(tmpB);

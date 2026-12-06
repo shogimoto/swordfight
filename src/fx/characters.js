@@ -7,6 +7,10 @@ import { lerp, clamp } from '../core/math.js';
 // Sword-arm key poses: yaw (+ = toward the fighter's left), pitch (- = up), reach (m along forward), lean.
 const POSES = {
   // Relaxed idle: arm hangs at the right side, wrist turns the blade forward and down (tip low, off to the side).
+  // Sword in its scabbard: right arm hangs loose at the side.
+  sheathed:{ yaw: -0.12, pitch: 1.4, reach: 0.0, lean: 0.0, twist: 0.0, crouch: 0 },
+  // Hand on the hilt at the left hip (the moment of sheathing / drawing).
+  hilt:    { yaw: 1.15, pitch: 1.0, reach: 0.12, lean: 0.05, twist: 0.25, crouch: 0, wrist: -0.6, wristYaw: 0.4 },
   rest:    { yaw: -0.3, pitch: 1.2, reach: 0.0, lean: 0.0, twist: 0.0, crouch: 0, wrist: -0.85, wristYaw: 0.15 },
   // Neutral arm used as a base by one-off state poses (hit reactions, dodge, kicks); no wrist turn.
   neutral: { yaw: -0.45, pitch: -0.55, reach: 0.0, lean: 0.0, twist: 0.0, crouch: 0 },
@@ -96,6 +100,19 @@ export function createFigure({ robe, trim, skin = 0xc9a888, scale = 1, hat = fal
   blade.position.z = 0.64;
   sword.add(blade);
 
+  // Scabbard (saya) through the sash at the left hip, mouth forward, tip angled back and down.
+  // The sword is re-parented into it while sheathed; its blade sits inside the saya.
+  const sheath = new THREE.Group();
+  sheath.position.set(0.19, 0.0, 0.16);
+  sheath.rotation.set(0.38, Math.PI + 0.12, 0, 'YXZ');
+  torso.add(sheath);
+  const saya = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.062, 1.0), mat(0x17110d, { roughness: 0.45 }));
+  saya.position.z = 0.64;
+  sheath.add(saya);
+  const kojiri = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.066, 0.04), mat(0x6b5a3a, { metalness: 0.6, roughness: 0.4 }));
+  kojiri.position.z = 1.15;
+  sheath.add(kojiri);
+
   // Left arm (supports the grip loosely).
   const armL = new THREE.Group();
   armL.position.set(0.27, 0.5, 0.05);
@@ -123,7 +140,7 @@ export function createFigure({ robe, trim, skin = 0xc9a888, scale = 1, hat = fal
 
   const tipLocal = new THREE.Vector3(0, 0, 1.1);
   const baseLocal = new THREE.Vector3(0, 0, 0.2);
-  return { root, body, torso, armR, armL, hand, sword, blade, bladeMat, legs, tipLocal, baseLocal, walkPhase: 0 };
+  return { root, body, torso, armR, armL, hand, sword, blade, bladeMat, legs, tipLocal, baseLocal, walkPhase: 0, sheath, sheathed: false, sheathT: 0 };
 }
 
 function mix(a, b, k) {
@@ -160,8 +177,28 @@ function applyPose(fig, pose, extra = {}) {
   for (let i = 0; i < 2; i++) fig.legs[i].rotation.x = (extra.legs ? extra.legs[i] : 0) - cr * (i ? 0.9 : 0.4);
 }
 
+// Sheathing is presentation only (the sim never waits for it): out of combat the figure slides the
+// sword back into its saya; any combat action draws it instantly (an iai draw).
+const SHEATHE_DELAY = 1.2, SHEATHE_TIME = 0.35; // seconds of calm before sheathing, length of the motion
+function setSheathed(fig, on) {
+  if (fig.sheathed === on) return;
+  fig.sheathed = on;
+  (on ? fig.sheath : fig.hand).add(fig.sword);
+}
+// calm: whether the figure is out of combat this frame. Returns the pose to use (or the given one).
+function sheathe(fig, calm, dt, pose) {
+  if (!calm) { fig.sheathT = 0; setSheathed(fig, false); return pose; }
+  fig.sheathT += dt;
+  const k = (fig.sheathT - SHEATHE_DELAY) / SHEATHE_TIME;
+  if (k <= 0) { setSheathed(fig, false); return pose; }
+  const body = { lean: pose.lean ?? 0, crouch: pose.crouch ?? 0 };
+  if (k < 0.7) { setSheathed(fig, false); return { ...mix(pose, POSES.hilt, easeOut(k / 0.7)), ...body }; }
+  setSheathed(fig, true);
+  return { ...mix(POSES.hilt, POSES.sheathed, clamp((k - 0.7) / 0.6, 0, 1)), ...body };
+}
+
 // Returns { pose, trail: bool, glow: 0..1 }
-export function posePlayer(fig, p, alphaPos) {
+export function posePlayer(fig, p, { calm = false, dt = 1 / 60 } = {}) {
   const c = config.player;
   const walk = p.moveAmount > 0.05 && (p.state === 'free' || p.state === 'guard');
   if (walk) fig.walkPhase += 0.22 * p.moveAmount;
@@ -219,12 +256,13 @@ export function posePlayer(fig, p, alphaPos) {
       extra.bodyPitch = 0.3;
       break;
   }
+  pose = sheathe(fig, calm && p.state === 'free', dt, pose);
   if (p.crouch) pose = { ...pose, crouch: 0.4 };
   applyPose(fig, pose, extra);
   return { trail, glow: 0 };
 }
 
-export function poseBoss(fig, b) {
+export function poseBoss(fig, b, dt = 1 / 60) {
   const walk = b.state === 'approach' || b.state === 'strafe' || b.walking > 0;
   if (walk) fig.walkPhase += b.state === 'approach' ? 0.2 : b.walking > 0 && b.walking < 1.6 ? 0.11 : 0.14;
   const legs = walk ? [Math.sin(fig.walkPhase) * 0.6, -Math.sin(fig.walkPhase) * 0.6] : [0, 0];
@@ -278,6 +316,10 @@ export function poseBoss(fig, b) {
       extra.bodyPitch = 0.6;
       break;
   }
+  // Unaware sentries and the meditating master keep their blades sheathed (dormant starts sheathed).
+  if (b.state === 'dormant' && !fig.sheathed) { setSheathed(fig, true); fig.sheathT = 99; }
+  if (b.state === 'dormant' || b.state === 'patrol') pose = sheathe(fig, true, dt, b.state === 'dormant' ? pose : POSES.rest);
+  else sheathe(fig, false, dt, pose);
   applyPose(fig, pose, extra);
   return { trail, glow };
 }
