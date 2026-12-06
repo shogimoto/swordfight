@@ -64,6 +64,7 @@ const state = { mode: params.get('mode') || params.get('opponent') || saved.mode
 window.__dojo.renderer = renderer;
 window.__dojo.game = state;
 window.__dojo.rig = rig;
+window.__dojo.playerFig = playerFig;
 
 function buildEnemyViews(sim) {
   for (const v of enemyViews) { scene.remove(v.fig.root); v.trail.dispose(); }

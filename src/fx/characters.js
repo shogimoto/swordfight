@@ -3,12 +3,14 @@
 import * as THREE from 'three';
 import { config } from '../config.js';
 import { lerp, clamp } from '../core/math.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { whenFighterReady, attachFighterMesh, updateFighterMesh } from './fighterMesh.js';
 
 // Sword-arm key poses: yaw (+ = toward the fighter's left), pitch (- = up), reach (m along forward), lean.
 const POSES = {
   // Relaxed idle: arm hangs at the right side, wrist turns the blade forward and down (tip low, off to the side).
   // Sword in its scabbard: right arm hangs loose at the side.
-  sheathed:{ yaw: -0.12, pitch: 1.4, reach: 0.0, lean: 0.0, twist: 0.0, crouch: 0 },
+  sheathed:{ yaw: -0.12, pitch: 1.4, reach: 0.0, lean: 0.0, twist: 0.0, crouch: 0, lPitch: 1.2, lYaw: 0.05 }, // left hand rests on the saya
   // Hand on the hilt at the left hip (the moment of sheathing / drawing).
   hilt:    { yaw: 1.15, pitch: 1.0, reach: 0.12, lean: 0.05, twist: 0.25, crouch: 0, wrist: -0.6, wristYaw: 0.4 },
   rest:    { yaw: -0.3, pitch: 1.2, reach: 0.0, lean: 0.0, twist: 0.0, crouch: 0, wrist: -0.85, wristYaw: 0.15 },
@@ -32,72 +34,41 @@ function mat(color, extra = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.8, metalness: 0.0, ...extra });
 }
 
-export function createFigure({ robe, trim, skin = 0xc9a888, scale = 1, hat = false, scarf = null, strawHat = false }) {
+export function createFigure(look) {
+  const { scale = 1 } = look;
+  // Invisible driver skeleton, posed procedurally from sim state (see applyPose). The skinned body
+  // from fighter.glb copies it every frame (fighterMesh.js); the sword and saya hang off it directly.
   const root = new THREE.Group();
-  const body = new THREE.Group(); // lean/crouch
+  const body = new THREE.Group(); // lean/crouch, pivots at the feet
   root.add(body);
-
-  const hakama = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.36, 0.82, 10), mat(robe));
-  hakama.position.y = 0.48;
-  body.add(hakama);
-
   const torso = new THREE.Group();
   torso.position.y = 0.92;
   body.add(torso);
-  const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.2, 0.6, 10), mat(robe));
-  chest.position.y = 0.28;
-  torso.add(chest);
-  const sash = new THREE.Mesh(new THREE.CylinderGeometry(0.215, 0.215, 0.1, 10), mat(trim));
-  sash.position.y = 0.02;
-  torso.add(sash);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), mat(skin));
-  head.position.y = 0.72;
-  torso.add(head);
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.155, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), mat(0x121214));
-  hair.position.y = 0.74;
-  hair.rotation.x = -0.25;
-  torso.add(hair);
-  if (hat) {
-    const knot = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.16, 6), mat(0x121214));
-    knot.position.set(0, 0.88, -0.05);
-    knot.rotation.x = -0.6;
-    torso.add(knot);
-  }
-  if (strawHat) {
-    const sh = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.22, 14), mat(0xb59a5e));
-    sh.position.y = 0.92;
-    torso.add(sh);
-  }
-  if (scarf) {
-    const s = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.06, 6, 12), mat(scarf));
-    s.position.y = 0.56; s.rotation.x = Math.PI / 2;
-    torso.add(s);
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.5), mat(scarf));
-    tail.position.set(0.05, 0.5, -0.32); tail.rotation.x = 0.7;
-    torso.add(tail);
-  }
-
-  // Right (sword) arm: pivot at the right shoulder (-X is the figure's right when facing +Z).
+  // Right (sword) arm: pivot at the right shoulder (-X is the figure's right when facing +Z); at zero
+  // rotation it points straight forward (+Z).
   const armR = new THREE.Group();
   armR.position.set(-0.27, 0.5, 0.05);
   torso.add(armR);
-  const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.055, 0.5, 6), mat(robe));
-  upper.rotation.x = Math.PI / 2; upper.position.z = 0.22;
-  armR.add(upper);
   const hand = new THREE.Group();
   hand.position.z = 0.48;
   armR.add(hand);
+  const armL = new THREE.Group();
+  armL.position.set(0.27, 0.5, 0.05);
+  torso.add(armL);
+  const legs = [];
+  for (const sx of [-1, 1]) {
+    const leg = new THREE.Group();
+    leg.position.set(0.11 * sx, 0.82, 0);
+    body.add(leg);
+    legs.push(leg);
+  }
+
+  // Sword: grip + guard share one mesh, the blade has its own material (telegraph glint).
   const sword = new THREE.Group();
   hand.add(sword);
-  const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.26, 6), mat(0x1a1410));
-  hilt.rotation.x = Math.PI / 2; hilt.position.z = 0.02;
-  sword.add(hilt);
-  const tsuba = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.015, 10), mat(0x6b5a3a, { metalness: 0.6, roughness: 0.4 }));
-  tsuba.rotation.x = Math.PI / 2; tsuba.position.z = 0.15;
-  sword.add(tsuba);
+  sword.add(swordParts.hilt.clone());
   const bladeMat = new THREE.MeshStandardMaterial({ color: 0xd8dde6, metalness: 0.9, roughness: 0.25, emissive: 0x000000 });
-  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.045, 0.95), bladeMat);
-  blade.position.z = 0.64;
+  const blade = new THREE.Mesh(swordParts.bladeGeo, bladeMat);
   sword.add(blade);
 
   // Scabbard (saya) through the sash at the left hip, mouth forward, tip angled back and down.
@@ -106,46 +77,47 @@ export function createFigure({ robe, trim, skin = 0xc9a888, scale = 1, hat = fal
   sheath.position.set(0.19, 0.0, 0.16);
   sheath.rotation.set(0.38, Math.PI + 0.12, 0, 'YXZ');
   torso.add(sheath);
-  const saya = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.062, 1.0), mat(0x17110d, { roughness: 0.45 }));
-  saya.position.z = 0.64;
-  sheath.add(saya);
-  const kojiri = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.066, 0.04), mat(0x6b5a3a, { metalness: 0.6, roughness: 0.4 }));
-  kojiri.position.z = 1.15;
-  sheath.add(kojiri);
-
-  // Left arm (supports the grip loosely).
-  const armL = new THREE.Group();
-  armL.position.set(0.27, 0.5, 0.05);
-  torso.add(armL);
-  const upperL = upper.clone();
-  armL.add(upperL);
-
-  // Legs.
-  const legs = [];
-  for (const sx of [-1, 1]) {
-    const leg = new THREE.Group();
-    leg.position.set(0.11 * sx, 0.82, 0);
-    body.add(leg);
-    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.8, 6), mat(robe));
-    shin.position.y = -0.4;
-    leg.add(shin);
-    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.22), mat(0x2a2420));
-    foot.position.set(0, -0.8, 0.05);
-    leg.add(foot);
-    legs.push(leg);
-  }
+  sheath.add(swordParts.saya.clone());
 
   root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   root.scale.setScalar(scale);
 
   const tipLocal = new THREE.Vector3(0, 0, 1.1);
   const baseLocal = new THREE.Vector3(0, 0, 0.2);
-  return { root, body, hakama, torso, armR, armL, hand, sword, blade, bladeMat, legs, tipLocal, baseLocal, walkPhase: 0, sheath, sheathed: false, sheathT: 0 };
+  const fig = { root, body, torso, armR, armL, hand, sword, blade, bladeMat, legs, tipLocal, baseLocal, walkPhase: 0, sheath, sheathed: false, sheathT: 0, hinge: {}, mesh: null };
+  whenFighterReady(() => attachFighterMesh(fig, look));
+  return fig;
+}
+
+// Shared sword / saya geometry (merged per material: one draw call each).
+const swordParts = (() => {
+  const grip = new THREE.CylinderGeometry(0.022, 0.022, 0.26, 6); grip.rotateX(Math.PI / 2); grip.translate(0, 0, 0.02);
+  const guard = new THREE.CylinderGeometry(0.055, 0.055, 0.015, 10); guard.rotateX(Math.PI / 2); guard.translate(0, 0, 0.15);
+  const hilt = new THREE.Mesh(mergeGeos([grip, guard], [0x1a1410, 0x6b5a3a]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.3 }));
+  const bladeGeo = new THREE.BoxGeometry(0.012, 0.045, 0.95); bladeGeo.translate(0, 0, 0.64);
+  const s1 = new THREE.BoxGeometry(0.036, 0.062, 1.0); s1.translate(0, 0, 0.64);
+  const s2 = new THREE.BoxGeometry(0.04, 0.066, 0.04); s2.translate(0, 0, 1.15);
+  const saya = new THREE.Mesh(mergeGeos([s1, s2], [0x17110d, 0x6b5a3a]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45 }));
+  return { hilt, bladeGeo, saya };
+})();
+
+function mergeGeos(geos, colors) {
+  const parts = geos.map((g, i) => {
+    const ng = g.index ? g.toNonIndexed() : g;
+    const c = new THREE.Color(colors[i]);
+    const col = new Float32Array(ng.attributes.position.count * 3);
+    for (let k = 0; k < col.length; k += 3) { col[k] = c.r; col[k + 1] = c.g; col[k + 2] = c.b; }
+    ng.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    ng.deleteAttribute('uv');
+    return ng;
+  });
+  return mergeGeometries(parts);
 }
 
 function mix(a, b, k) {
-  const o = {};
-  for (const key of ['yaw', 'pitch', 'reach', 'lean', 'twist', 'crouch', 'wrist', 'wristYaw']) o[key] = lerp(a[key] ?? 0, b[key] ?? 0, k);
+  const o = { lPitch: b.lPitch ?? a.lPitch, lYaw: b.lYaw ?? a.lYaw };
+  if (a.lPitch != null || b.lPitch != null) { a = { lBlend: a.lPitch != null ? 1 : 0, ...a }; b = { lBlend: b.lPitch != null ? 1 : 0, ...b }; }
+  for (const key of ['yaw', 'pitch', 'reach', 'lean', 'twist', 'crouch', 'wrist', 'wristYaw', 'lBlend']) o[key] = lerp(a[key] ?? 0, b[key] ?? 0, k);
   return o;
 }
 const easeOut = (k) => 1 - (1 - k) * (1 - k);
@@ -169,19 +141,38 @@ function applyPose(fig, pose, extra = {}) {
   fig.armR.rotation.set(pose.pitch, pose.yaw, 0, 'YXZ');
   fig.armR.position.z = 0.05 + pose.reach;
   fig.sword.rotation.set(pose.wrist || 0, pose.wristYaw || 0, 0, 'YXZ');
-  fig.armL.rotation.set(pose.pitch * 0.7 + 0.3, pose.yaw * 0.5 - 0.6, 0, 'YXZ');
+  // Left arm loosely follows the sword arm (two-handed grip feel) unless the pose places it.
+  const lb = pose.lBlend ?? (pose.lPitch != null ? 1 : 0);
+  fig.armL.rotation.set(lerp(pose.pitch * 0.7 + 0.3, pose.lPitch ?? 0, lb), lerp(pose.yaw * 0.5 - 0.6, pose.lYaw ?? 0, lb), 0, 'YXZ');
   fig.torso.rotation.set(pose.lean * 0.8, pose.twist, extra.roll || 0, 'YXZ');
   const cr = (pose.crouch || 0) + (extra.crouch || 0);
-  fig.body.position.y = -cr * 0.5;
-  fig.body.rotation.x = pose.lean * 0.25 + (extra.bodyPitch || 0);
-  fig.hakama.scale.set(1, 1, 1); fig.hakama.position.y = 0.48;
+  const h = fig.hinge;
+  // Elbows bend a little more when the arm is drawn back; the hand counter-rotates so the sword
+  // keeps the exact orientation the pose asks for.
+  const hang = clamp((pose.pitch - 0.7) / 0.6, 0, 1); // arms hanging at the side stay nearly straight
+  h['forearm.R'] = -((0.3 + Math.max(0, -(pose.reach || 0)) * 0.9) * (1 - hang * 0.8));
+  h['hand.R'] = -h['forearm.R'];
+  h['forearm.L'] = -lerp(0.55, 0.3, lb);
+  h['hand.L'] = 0.3;
   if (extra.sneak) {
-    fig.body.position.y = -0.22;
-    fig.hakama.scale.set(1.1, 0.75, 1.2); fig.hakama.position.y = 0.58; // skirt bunches up instead of sinking into the ground
-    for (let i = 0; i < 2; i++) fig.legs[i].rotation.x = extra.sneak[i];
-    return;
+    fig.body.position.y = -extra.sneak.drop;
+    fig.body.rotation.x = pose.lean * 0.25 + (extra.bodyPitch || 0);
+    for (let i = 0; i < 2; i++) fig.legs[i].rotation.x = extra.sneak.thigh[i];
+    for (let i = 0; i < 2; i++) h[i ? 'shin.L' : 'shin.R'] = extra.sneak.knee[i];
+  } else {
+    fig.body.position.y = -cr * 0.42;
+    fig.body.rotation.x = pose.lean * 0.25 + (extra.bodyPitch || 0);
+    for (let i = 0; i < 2; i++) {
+      fig.legs[i].rotation.x = (extra.legs ? extra.legs[i] : 0) - cr * (i ? 0.9 : 0.5);
+      // knees take up the crouch so the feet stay near the floor; a little flex while striding
+      h[i ? 'shin.L' : 'shin.R'] = cr * (i ? 1.5 : 1.0) + Math.max(0, extra.legs ? extra.legs[i] : 0) * 0.6;
+    }
   }
-  for (let i = 0; i < 2; i++) fig.legs[i].rotation.x = (extra.legs ? extra.legs[i] : 0) - cr * (i ? 0.9 : 0.4);
+  for (let i = 0; i < 2; i++) {
+    const n = i ? 'L' : 'R';
+    h['foot.' + n] = -(fig.legs[i].rotation.x + h['shin.' + n] + fig.body.rotation.x) * 0.8;
+  }
+  updateFighterMesh(fig);
 }
 
 // Sheathing is presentation only (the sim never waits for it): out of combat the figure slides the
@@ -268,8 +259,7 @@ export function posePlayer(fig, p, { calm = false, dt = 1 / 60 } = {}) {
     // Sneaking: hips dropped low, back hunched forward, one knee nearly on the ground; short shuffling steps.
     pose = { ...pose, lean: Math.max(pose.lean ?? 0, 0.5), crouch: 0 };
     const sw = walk ? Math.sin(fig.walkPhase) * 0.3 * p.moveAmount : 0;
-    extra.legs = null;
-    extra.sneak = [-0.62 + sw, 0.55 - sw];
+    extra.sneak = { drop: 0.3, thigh: [-1.0 + sw, 0.05 - sw], knee: [1.5 - sw * 0.5, 1.6 + sw * 0.5] };
     extra.bodyPitch = (extra.bodyPitch || 0) + 0.08;
   }
   applyPose(fig, pose, extra);
