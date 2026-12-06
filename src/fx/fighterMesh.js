@@ -52,7 +52,7 @@ const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _q = new THREE.Quate
 export function attachFighterMesh(fig, look) {
   const inst = cloneSkinned(template);
   const material = paletteMaterial(look);
-  const show = { Kasa: !!look.strawHat, Topknot: !!look.hat, Scarf: !!look.scarf };
+  const show = { Kasa: !!look.strawHat, Topknot: !!look.hat, Scarf: !!look.scarf, Ponytail: !!look.ponytail, Hachimaki: !!look.headband };
   inst.traverse((o) => {
     if (o.isMesh) { o.material = material; o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; if (o.name in show) o.visible = show[o.name]; }
   });

@@ -267,6 +267,12 @@ moods.push(await moodAfter(() => { window.__dojo.game.sim.boss.phase = 2; }));
 moods.push(await moodAfter(() => { window.__dojo.game.sim.player.state = 'dead'; }));
 moods.join() === 'explore,tension,boss,boss2,none' ? ok(`music moods follow the game (${moods.join(' → ')})`) : fail('music moods', moods.join());
 
+// --- the spear fighter: her own duel mode, with a spear (not a sword) in hand -----------------
+await page.goto(pathToFileURL(file).href + '?defaults&mode=spear&autostart');
+await page.waitForFunction(() => window.__dojo && window.__dojo.game.sim && window.__dojo.game.sim.frame > 5 && window.__dojo.enemyViews()[0], null, { timeout: 15000 });
+const sp = await page.evaluate(() => { const v = window.__dojo.enemyViews()[0]; return { kind: window.__dojo.game.sim.boss.kind, spear: !!v.fig.spear, tip: v.fig.tipLocal.z, btn: !!document.querySelector('[data-opp="spear"]') }; });
+sp.kind === 'spear' && sp.spear && sp.tip > 2 && sp.btn ? ok('spear fighter: duel mode 4 with a long spear') : fail('spear mode', JSON.stringify(sp));
+
 // --- errors & network --------------------------------------------------------
 external.length === 0 ? ok('no external requests') : fail('no external requests', external.join(', '));
 const realErrors = errors.filter((e) => !/pointer ?lock/i.test(e));

@@ -64,10 +64,11 @@ const LOOKS = {
   trainee: { robe: 0x3f5a8c, trim: 0xe6e0d0, skin: 0xc9a888, scale: 1.0 },
   guard: { robe: 0x6b5a45, trim: 0x2b2b2b, skin: 0xc29f80, scale: 1.0, strawHat: true },
   brute: { robe: 0x2c2f36, trim: 0x8b2a1e, skin: 0xa88466, scale: 1.3, hat: true },
+  spear: { robe: 0x2e4a48, trim: 0xb8342a, skin: 0xd2b090, under: 0xcfc6b2, scale: 0.97, ponytail: true, headband: true, weapon: 'spear' },
 };
 let enemyViews = []; // { fig, trail, e }
 
-// Modes: level (full slice), boss (duel), trainee (duel)
+// Modes: level (full slice), boss (duel), trainee (duel), spear (duel)
 let saved = { mode: 'level', easy: false };
 try { saved = { mode: localStorage.getItem('dojo-mode') || 'level', easy: localStorage.getItem('dojo-easy') === '1' }; } catch { /* ignore */ }
 const state = { mode: params.get('mode') || params.get('opponent') || saved.mode, easy: params.has('easy') || saved.easy, checkpoint: null, time: 0, sim: null, paused: true, showFrames: params.has('frames'), tweakOpen: false, started: false, counts: {} };
@@ -75,6 +76,7 @@ window.__dojo.renderer = renderer;
 window.__dojo.game = state;
 window.__dojo.rig = rig;
 window.__dojo.camera = camera;
+window.__dojo.scene = scene;
 window.__dojo.playerFig = playerFig;
 window.__dojo.devices = devices;
 window.__dojo.enemyViews = () => enemyViews;
@@ -90,7 +92,7 @@ function buildEnemyViews(sim) {
 
 function newGame(mode = state.mode, { fromStart = false } = {}) {
   blood.clear();
-  if (!['level', 'boss', 'trainee'].includes(mode)) mode = 'level';
+  if (!['level', 'boss', 'trainee', 'spear'].includes(mode)) mode = 'level';
   if (mode !== state.mode || fromStart) state.checkpoint = null;
   state.mode = mode;
   try { localStorage.setItem('dojo-mode', mode); } catch { /* ignore */ }
@@ -104,7 +106,7 @@ function newGame(mode = state.mode, { fromStart = false } = {}) {
   dojo.setDoor(mode === 'level' ? 'open' : 'closed');
   outdoor.setShrineLit(state.checkpoint === 'shrine');
   rig.yaw = state.sim.player.yaw;
-  const label = mode === 'level' ? (state.checkpoint ? 'Shrine' : 'The path to the dojo') : mode === 'trainee' ? 'Training' : 'Duel';
+  const label = mode === 'level' ? (state.checkpoint ? 'Shrine' : 'The path to the dojo') : mode === 'trainee' ? 'Training' : mode === 'spear' ? 'Duel · the spear' : 'Duel';
   hud.showBanner(label + (state.easy ? ' · Easy' : ''), 1600);
   const ez = document.getElementById('easy');
   if (ez) ez.checked = state.easy;
@@ -154,7 +156,7 @@ function handleEvent(e) {
       else setTimeout(() => sfx.swing(e.move === 'overhead' || e.move === 'slashC'), Math.max(0, (e.startup - 6) * 16.7));
       break;
     case 'postureBreak': devices.rumble(e.who === 'player' ? 0.9 : 0.5, 220); sfx.postureBreak(); sparks.burst('perfect', e.at); screenFx.shockwave(e.at, e.who === 'boss' ? 0xffc070 : 0xff5040); if (e.who === 'player') hud.showBanner('Posture broken', 900, 'red'); break;
-    case 'deathblow': devices.rumble(0.9, 260); sprayKill(e); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.6, '#ff2a10'); screenFx.shockwave(e.at, 0xff3020); if (e.kind === 'boss' || e.kind === 'trainee' || e.kind === 'brute') hud.showBanner('Deathblow', 1600, 'red big'); break;
+    case 'deathblow': devices.rumble(0.9, 260); sprayKill(e); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.6, '#ff2a10'); screenFx.shockwave(e.at, 0xff3020); if (e.kind !== 'guard') hud.showBanner('Deathblow', 1600, 'red big'); break;
     case 'stealthKill': devices.rumble(0.7, 200); sprayKill(e); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.45, '#ff2a10'); hud.showBanner(e.aerial ? 'Plunging deathblow' : 'Stealth deathblow', 1300, 'red'); break;
     case 'mikiri': sfx.mikiri(); sparks.burst('dust', e.at); hud.showBanner('Mikiri counter', 900); break;
     case 'jumpKick': sfx.kick(); sparks.burst('dust', e.at); break;
@@ -169,7 +171,7 @@ function handleEvent(e) {
     case 'bossStart': dojo.setDoor('closed'); sfx.wallBreak(); hud.showBanner(sim.boss.cfg.name, 2600, 'big'); break;
     case 'phase': hud.showBanner(e.kind === 'boss' ? 'He rises again' : 'Still standing', 2200, 'red big'); break;
     case 'wallBreak': setTimeout(() => { dojo.breakWall(state.sim.boss.pos); sfx.wallBreak(); rig.addShake(0.5); screenFx.flash(0.4, '#dfe6ff'); }, 900); break;
-    case 'enemyKilled': if (e.kind === 'brute') hud.showBanner('The warden falls', 1800); break;
+    case 'enemyKilled': if (e.kind === 'brute') hud.showBanner('The warden falls', 1800); if (e.kind === 'spear') hud.showBanner('The spear falls', 1800); break;
     case 'bossDefeated': hud.showBanner('Victory · press R to play again', 6000, 'big'); break;
     case 'playerDied': sfx.death(); hud.showBanner(state.mode === 'level' ? `死 · press R / A to return to ${state.checkpoint ? 'the shrine' : 'the start'}` : '死 · press R / A to retry', 6000, 'red big'); break;
   }
@@ -332,7 +334,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyH') document.getElementById('help').classList.toggle('hidden');
   if (e.code === 'KeyP') setPaused(!state.paused);
   if (state.paused && e.code === 'KeyE') { const ez = document.getElementById('easy'); ez.checked = !ez.checked; ez.dispatchEvent(new Event('change')); }
-  if (state.paused && ['Digit1', 'Digit2', 'Digit3'].includes(e.code)) newGame({ Digit1: 'level', Digit2: 'boss', Digit3: 'trainee' }[e.code], { fromStart: true });
+  if (state.paused && ['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(e.code)) newGame({ Digit1: 'level', Digit2: 'boss', Digit3: 'trainee', Digit4: 'spear' }[e.code], { fromStart: true });
 });
 document.getElementById('easy').addEventListener('change', (e) => {
   state.easy = e.target.checked;

@@ -201,7 +201,7 @@ export function updateEnemy(sim, b) {
         const sx = -Math.cos(b.yaw) * b.strafeDir, sz = Math.sin(b.yaw) * b.strafeDir;
         b.pos.x += sx * c.strafeSpeed * DT;
         b.pos.z += sz * c.strafeSpeed * DT;
-        if (d < ai.closeRange - 0.8) { b.pos.x -= Math.sin(b.yaw) * c.walkSpeed * 0.6 * DT; b.pos.z -= Math.cos(b.yaw) * c.walkSpeed * 0.6 * DT; }
+        if (d < ai.closeRange - 0.8) { const k = c.walkSpeed * (ai.backOff ?? 0.6) * DT; b.pos.x -= Math.sin(b.yaw) * k; b.pos.z -= Math.cos(b.yaw) * k; }
       }
       b.plan--;
       if (sim.bossAI && (b.state === 'idle' ? b.t % ai.thinkEvery === 0 : b.plan <= 0 || b.t % ai.thinkEvery === 0 && b.t > 20)) {
@@ -260,7 +260,7 @@ export function updateEnemy(sim, b) {
         if (b.deathblows >= c.deathblowsToKill) {
           setState(b, 'dead');
           b.moveName = null;
-          if (b.kind === 'boss' || b.kind === 'trainee') sim.events.push({ type: 'bossDefeated' });
+          if (b.kind === 'boss' || sim.mode !== 'level') sim.events.push({ type: 'bossDefeated' }); // any duel opponent ends the duel
           else sim.events.push({ type: 'enemyKilled', id: b.id, kind: b.kind });
         } else {
           b.phase++;

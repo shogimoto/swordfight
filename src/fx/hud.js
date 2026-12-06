@@ -68,7 +68,7 @@ export function createHud(root) {
       const p = sim.player, now = performance.now();
       // Top bar: the duel opponent, or (in the level) a boss/warden that is fighting you.
       const f = focusEnemy(sim);
-      const b = sim.mode !== 'level' ? sim.boss : f && (f.kind === 'boss' || f.kind === 'brute') && f.awareness === 'alerted' ? f : null;
+      const b = sim.mode !== 'level' ? sim.boss : f && (f.kind === 'boss' || f.kind === 'brute' || f.kind === 'spear') && f.awareness === 'alerted' ? f : null;
       root.classList.toggle('no-boss', !b);
       this.updateMarks(sim, project, b, now);
       el.plVit.style.transform = `scaleX(${(p.stats.vitality / p.stats.maxVitality).toFixed(3)})`;

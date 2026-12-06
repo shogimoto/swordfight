@@ -27,6 +27,22 @@ const POSES = {
   stab:    { wind: { yaw: 0.0, pitch: -1.2, reach: 0.0, lean: 0.0, twist: 0 }, end: { yaw: 0.0, pitch: 0.95, reach: 0.4, lean: 0.45, twist: 0 } },
 };
 
+// Spear fighter (look.weapon = 'spear'): the shaft runs along the hand's forward axis, so the arm's
+// yaw/pitch aim the spear. Her own stances and swings; the sim's move names pick them.
+const SPEAR = {
+  // combat stance (kamae): spear low and level at the hip, point toward you
+  rest:   { yaw: 0.3, pitch: 0.28, reach: 0.0, lean: 0.06, twist: 0.45, crouch: 0.14 },
+  guard:  { yaw: 0.75, pitch: -0.45, reach: 0.05, lean: 0.02, twist: 0.35, crouch: 0.1, wristYaw: -0.9 },
+  // out of combat: spear upright at her side, butt near the ground
+  calm:   { yaw: -0.4, pitch: 1.15, reach: 0.0, lean: 0.0, twist: 0.0, crouch: 0, wrist: -2.68, wristYaw: 0 },
+  jab:    { wind: { yaw: 0.35, pitch: 0.18, reach: -0.3, lean: -0.05, twist: 0.6, crouch: 0.14 }, end: { yaw: 0.05, pitch: 0.08, reach: 0.5, lean: 0.35, twist: 0.05, crouch: 0.12 } },
+  thrust: { wind: { yaw: 0.45, pitch: 0.2, reach: -0.5, lean: -0.2, twist: 0.9, crouch: 0.3 }, end: { yaw: 0.0, pitch: 0.06, reach: 0.75, lean: 0.55, twist: -0.1, crouch: 0.22 } },
+  swing:  { wind: { yaw: -1.9, pitch: 0.2, reach: -0.05, lean: 0.0, twist: -0.75, crouch: 0.1 }, end: { yaw: 1.7, pitch: 0.15, reach: 0.1, lean: 0.15, twist: 0.75, crouch: 0.1 } },
+  sweep:  { wind: { yaw: -2.2, pitch: 0.75, reach: 0.0, lean: 0.25, twist: -0.85, crouch: 0.45 }, end: { yaw: 2.2, pitch: 0.75, reach: 0.15, lean: 0.3, twist: 0.85, crouch: 0.45 } },
+  slam:   { wind: { yaw: 0.0, pitch: -1.7, reach: -0.25, lean: -0.2, twist: 0.1 }, end: { yaw: 0.0, pitch: 0.55, reach: 0.25, lean: 0.4, twist: 0.0, crouch: 0.15 } },
+};
+const SPEAR_ANIM = { jab: 'jab', jab2: 'jab', thrust: 'thrust', swing: 'swing', sweep: 'sweep', slam: 'slam' };
+
 const BOSS_ANIM = { slashA: 'slashR', slashB: 'slashL', slashC: 'overhead', lunge: 'slashR', rising: 'rising', overhead: 'overhead', quick: 'slashL', thrust: 'thrust', sweep: 'sweep', delayed: 'overhead', grab: 'grab' };
 const PLAYER_ANIM = ['slashR', 'slashL', 'overhead'];
 
@@ -64,11 +80,12 @@ export function createFigure(look) {
   }
 
   // Sword: grip + guard share one mesh, the blade has its own material (telegraph glint).
+  const spear = look.weapon === 'spear';
   const sword = new THREE.Group();
   hand.add(sword);
-  sword.add(swordParts.hilt.clone());
+  sword.add((spear ? swordParts.shaft : swordParts.hilt).clone());
   const bladeMat = new THREE.MeshStandardMaterial({ color: 0xd8dde6, metalness: 0.9, roughness: 0.25, emissive: 0x000000 });
-  const blade = new THREE.Mesh(swordParts.bladeGeo, bladeMat);
+  const blade = new THREE.Mesh(spear ? swordParts.yariGeo : swordParts.bladeGeo, bladeMat);
   sword.add(blade);
 
   // Scabbard (saya) through the sash at the left hip, mouth forward, tip angled back and down.
@@ -77,14 +94,14 @@ export function createFigure(look) {
   sheath.position.set(0.19, 0.0, 0.16);
   sheath.rotation.set(0.38, Math.PI + 0.12, 0, 'YXZ');
   torso.add(sheath);
-  sheath.add(swordParts.saya.clone());
+  if (!spear) sheath.add(swordParts.saya.clone()); // the spear has no scabbard
 
   root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   root.scale.setScalar(scale);
 
-  const tipLocal = new THREE.Vector3(0, 0, 1.1);
-  const baseLocal = new THREE.Vector3(0, 0, 0.2);
-  const fig = { root, body, torso, armR, armL, hand, sword, blade, bladeMat, legs, tipLocal, baseLocal, walkPhase: 0, sheath, sheathed: false, sheathT: 0, hinge: {}, mesh: null };
+  const tipLocal = new THREE.Vector3(0, 0, spear ? 2.38 : 1.1);
+  const baseLocal = new THREE.Vector3(0, 0, spear ? 1.85 : 0.2);
+  const fig = { spear, root, body, torso, armR, armL, hand, sword, blade, bladeMat, legs, tipLocal, baseLocal, walkPhase: 0, sheath, sheathed: false, sheathT: 0, hinge: {}, mesh: null };
   whenFighterReady(() => attachFighterMesh(fig, look));
   return fig;
 }
@@ -98,7 +115,13 @@ const swordParts = (() => {
   const s1 = new THREE.BoxGeometry(0.036, 0.062, 1.0); s1.translate(0, 0, 0.64);
   const s2 = new THREE.BoxGeometry(0.04, 0.066, 0.04); s2.translate(0, 0, 1.15);
   const saya = new THREE.Mesh(mergeGeos([s1, s2], [0x17110d, 0x6b5a3a]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45 }));
-  return { hilt, bladeGeo, saya };
+  // spear: dark lacquered shaft with a butt cap and a collar, straight su-yari head (the "blade")
+  const sh = new THREE.CylinderGeometry(0.018, 0.022, 2.8, 7); sh.rotateX(Math.PI / 2); sh.translate(0, 0, 0.6);
+  const cap = new THREE.CylinderGeometry(0.024, 0.024, 0.07, 7); cap.rotateX(Math.PI / 2); cap.translate(0, 0, -0.8);
+  const col = new THREE.CylinderGeometry(0.026, 0.022, 0.1, 8); col.rotateX(Math.PI / 2); col.translate(0, 0, 1.98);
+  const shaft = new THREE.Mesh(mergeGeos([sh, cap, col], [0x2a1a14, 0x6b5a3a, 0x6b5a3a]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.25 }));
+  const yariGeo = new THREE.ConeGeometry(0.032, 0.36, 4); yariGeo.rotateX(Math.PI / 2); yariGeo.scale(1, 0.45, 1); yariGeo.translate(0, 0, 2.2);
+  return { hilt, bladeGeo, saya, shaft, yariGeo };
 })();
 
 function mergeGeos(geos, colors) {
@@ -124,17 +147,17 @@ const easeOut = (k) => 1 - (1 - k) * (1 - k);
 const easeIn = (k) => k * k;
 
 // Pose for an attack given frame counters.
-function swingPose(anim, t, startup, active, recovery, hold = null) {
-  const P = POSES[anim];
+function swingPose(anim, t, startup, active, recovery, hold = null, set = POSES) {
+  const P = set[anim], REST = set.rest;
   if (hold && t < startup) {
     // delayed attack: rise quickly, freeze with the blade raised, then strike
-    if (t < hold[0]) return mix(POSES.rest, P.wind, easeOut(t / hold[0]));
+    if (t < hold[0]) return mix(REST, P.wind, easeOut(t / hold[0]));
     if (t < hold[1]) { const q = Math.sin((t - hold[0]) * 0.25) * 0.04; return { ...P.wind, pitch: P.wind.pitch - 0.15 + q, lean: -0.25 }; }
     return mix({ ...P.wind, pitch: P.wind.pitch - 0.15, lean: -0.25 }, P.wind, (t - hold[1]) / (startup - hold[1]));
   }
-  if (t < startup) return mix(POSES.rest, P.wind, easeOut(clamp(t / startup, 0, 1)));
+  if (t < startup) return mix(REST, P.wind, easeOut(clamp(t / startup, 0, 1)));
   if (t < startup + active) return mix(P.wind, P.end, easeIn(clamp((t - startup + 1) / active, 0, 1)));
-  return mix(P.end, POSES.rest, easeOut(clamp((t - startup - active) / recovery, 0, 1)));
+  return mix(P.end, REST, easeOut(clamp((t - startup - active) / recovery, 0, 1)));
 }
 
 function applyPose(fig, pose, extra = {}) {
@@ -274,14 +297,15 @@ export function poseBoss(fig, b, dt = 1 / 60) {
   switch (b.state) {
     case 'attack': {
       const m = b.cfg.moves[b.moveName];
-      pose = swingPose(BOSS_ANIM[b.moveName] || 'slashR', b.t, m.startup, m.active, m.recovery, m.hold);
+      pose = fig.spear ? swingPose(SPEAR_ANIM[b.moveName] || 'jab', b.t, m.startup, m.active, m.recovery, m.hold, SPEAR)
+        : swingPose(BOSS_ANIM[b.moveName] || 'slashR', b.t, m.startup, m.active, m.recovery, m.hold);
       trail = b.t >= m.startup - 1 && b.t < m.startup + m.active + 3;
       // telegraph: blade glints during the last part of startup
       if (b.t < m.startup) glow = clamp((b.t - (m.startup - 10)) / 10, 0, 1);
       break;
     }
     case 'block':
-      pose = POSES.guard;
+      pose = fig.spear ? SPEAR.guard : POSES.guard;
       break;
     case 'dormant': // kneeling in meditation
       pose = { ...POSES.neutral, crouch: 0.7, pitch: 0.9, yaw: -0.2, lean: 0.05 };
@@ -313,12 +337,21 @@ export function poseBoss(fig, b, dt = 1 / 60) {
       break;
     }
     case 'rest':
-      pose = mix(POSES.rest, POSES.guard, 0.3);
+      pose = fig.spear ? mix(SPEAR.rest, SPEAR.guard, 0.2) : mix(POSES.rest, POSES.guard, 0.3);
       break;
     case 'dead':
       pose = { ...POSES.neutral, lean: 1.2, crouch: 0.9, pitch: 1.2 };
       extra.bodyPitch = 0.6;
       break;
+  }
+  if (fig.spear) {
+    // no scabbard: unaware she carries the spear upright; in a fight, idle and walking use her stance
+    const calm = b.state === 'dormant' || b.state === 'patrol';
+    if (calm) pose = { ...SPEAR.calm, crouch: pose.crouch ?? 0 };
+    else if (pose === POSES.rest) pose = SPEAR.rest;
+    else if (b.state === 'investigate' || b.state === 'search') pose = mix(SPEAR.calm, SPEAR.rest, 0.6);
+    applyPose(fig, pose, extra);
+    return { trail, glow };
   }
   // Unaware sentries and the meditating master keep their blades sheathed (dormant starts sheathed).
   if (b.state === 'dormant' && !fig.sheathed) { setSheathed(fig, true); fig.sheathT = 99; }

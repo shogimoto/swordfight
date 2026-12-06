@@ -235,6 +235,13 @@ for side, n in ((-1, 'R'), (1, 'L')):
 
 # ---- optional pieces -------------------------------------------------------------------------
 add_bm(tube(Vector((0, 1.76, -0.03)), Vector((0, 1.83, -0.12)), 0.035, 0.03, 6), 'hair', W(head=1), obj='Topknot')
+# long tied-back hair and a hachimaki headband (the spear fighter)
+add_bm(tube(Vector((0, 1.75, -0.125)), Vector((0, 1.58, -0.2)), 0.05, 0.04, 7, rings=2), 'hair', W(head=1), obj='Ponytail')
+add_bm(tube(Vector((0, 1.58, -0.2)), Vector((0, 1.28, -0.2)), 0.04, 0.012, 7, rings=3), 'hair', W(head=1), obj='Ponytail')
+add_bm(tube(Vector((0, 1.69, -0.006)), Vector((0, 1.725, -0.006)), 0.153, 0.151, 16, cap=False), 'trim', W(head=1), obj='Hachimaki', smooth=False)
+for sx in (-1, 1):
+    add_bm(tube(Vector((0.02 * sx, 1.70, -0.15)), Vector((0.07 * sx, 1.52, -0.21)), 0.022, 0.018, 5, scale=(1.6, 0.35)), 'trim',
+           W(head=1), obj='Hachimaki', smooth=False)
 kasa = cone(Vector((0, 1.86, 0.0)), 0.44, 0.24, 16)
 add_bm(kasa, 'straw', W(head=1), obj='Kasa', smooth=False)
 add_bm(tube(Vector((0, 1.44, 0)), Vector((0, 1.53, 0)), 0.17, 0.12, 12, scale=(1.0, 0.85)), 'scarf', W(spine=1), obj='Scarf')

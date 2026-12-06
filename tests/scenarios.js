@@ -405,13 +405,14 @@ export function scenarios(api) {
     assert(k.length === 1 && k[0].aerial, 'aerial stealth kill: ' + ev.map((e) => e.type));
   });
 
-  test('two-deathblow brute: a stealth kill takes one, then he fights', () => {
+  test('courtyard guardian is the spear fighter: a stealth kill takes one of her two deathblows, then she fights', () => {
     const sim = level({ bossAI: false });
     place(sim.player, 0, -20.6); sim.player.yaw = Math.PI;
     const ev = run(sim, 150, (i) => (i === 1 ? crouch({ pressed: { attack: true } }) : idle()));
     const b = sim.enemies[3];
-    assert(evOf(ev, 'stealthKill', 3).length === 1, 'stealth kill on the brute');
-    assert(b.deathblows === 1 && b.state !== 'dead' && b.awareness === 'alerted', `brute: ${b.deathblows} ${b.state} ${b.awareness}`);
+    assert(b.kind === 'spear', 'courtyard guardian: ' + b.kind);
+    assert(evOf(ev, 'stealthKill', 3).length === 1, 'stealth kill on the spear fighter');
+    assert(b.deathblows === 1 && b.state !== 'dead' && b.awareness === 'alerted', `spear: ${b.deathblows} ${b.state} ${b.awareness}`);
   });
 
   test('lose track: an alerted guard who cannot see you searches, then returns to his rounds', () => {
@@ -426,7 +427,7 @@ export function scenarios(api) {
 
   test('dojo: walking in seals the door and wakes the boss', () => {
     const sim = level({ bossAI: false });
-    sim.enemies[3].perceptive = false; // keep the brute out of this test
+    sim.enemies[3].perceptive = false; // keep the courtyard guardian out of this test
     place(sim.player, 0, -13.5);
     const ev = run(sim, 60, () => makeInput({ moveY: 1 }));
     assert(has(ev, 'bossStart') && sim.world.doorSealed && sim.boss.awareness === 'alerted', 'boss fight should start');
@@ -501,6 +502,104 @@ export function scenarios(api) {
     normal.player.stats.vitality = 40;
     run(normal, E.vitalityRegenDelay + 120);
     assert(normal.player.stats.vitality === 40, 'normal mode never refills');
+  });
+
+
+  // ---- the spear fighter (duel mode 'spear', courtyard guardian in the level) ----------------
+  function spearDuel(gap) {
+    const sim = createSim({ bossAI: false, player: [0, -gap / 2], boss: [0, gap / 2], opponent: 'spear' });
+    sim.player.yaw = 0; sim.boss.yaw = Math.PI;
+    return sim;
+  }
+  function spearHit(name, gap, branch = 'stop') {
+    const sim = spearDuel(gap);
+    forceBossString(sim, name, branch);
+    for (let i = 0; i < 300; i++) if (has(step(sim, idle()), 'playerHit')) return i;
+    throw new Error('spear never connected with ' + name);
+  }
+
+  test('spear: her jab reaches from where the sword master cannot', () => {
+    const gap = 3.7;
+    spearHit('pokes', gap); // connects
+    const sim = duel(gap);
+    forceBossString(sim, 'flurry', 'stop'); // the sword master's opening slash, same distance
+    const ev = run(sim, 30);
+    assert(!has(ev, 'playerHit'), 'the sword should not reach that far within its wind-up');
+    assert(config.spear.moves.jab.range > config.boss.moves.slashA.range + 0.8, 'spear range should be clearly longer');
+  });
+
+  test('spear: a flurry of three jabs, each one deflectable', () => {
+    const gap = 3.2;
+    const sim = spearDuel(gap);
+    forceBossString(sim, 'flurry', 'stop');
+    const ev = run(sim, 160, (i) => (i === 0 ? press('deflect') : holdDeflect()));
+    const guarded = ev.filter((e) => e.type === 'block' || e.type === 'perfectDeflect').length;
+    assert(guarded === 3 && !has(ev, 'playerHit'), `three guarded jabs, got ${guarded}: ${ev.map((e) => e.type)}`);
+    const moves = ev.filter((e) => e.type === 'bossMove').map((e) => e.move);
+    assert(moves.join() === 'jab,jab2,jab', 'flurry moves: ' + moves);
+  });
+
+  test('spear: mikiri her long thrust from range; deflect also works', () => {
+    const gap = 4.2;
+    const H = spearHit('thrust', gap);
+    for (const lead of [1, 4]) {
+      const sim = spearDuel(gap);
+      forceBossString(sim, 'thrust', 'stop');
+      const ev = run(sim, H + 2, (i) => (i === H - lead ? press('dodge', { moveY: 1 }) : idle()));
+      assert(has(ev, 'mikiri') && sim.boss.state === 'stagger', `lead ${lead}: expected mikiri, got ${ev.map((e) => e.type)} / ${sim.boss.state}`);
+    }
+    const sim = spearDuel(gap);
+    forceBossString(sim, 'thrust', 'stop');
+    const ev = run(sim, H + 1, (i) => (i === H - 2 ? press('deflect') : idle()));
+    assert(has(ev, 'perfectDeflect'), 'thrust can be perfect-deflected');
+  });
+
+  test('spear: jump her low sweep; guarding gets you hit', () => {
+    const gap = 3.0;
+    const H = spearHit('sweep', gap);
+    const sim = spearDuel(gap);
+    forceBossString(sim, 'sweep', 'stop');
+    const ev = run(sim, H + 4, (i) => (i === H - 6 ? press('jump') : idle()));
+    assert(has(ev, 'sweepDodged') && !has(ev, 'playerHit'), 'jump should clear the sweep: ' + ev.map((e) => e.type));
+    const g = spearDuel(gap);
+    forceBossString(g, 'sweep', 'stop');
+    const gev = run(g, H + 1, (i) => (i >= H - 3 ? holdDeflect() : idle()));
+    assert(has(gev, 'playerHit'), 'sweep is unblockable');
+  });
+
+  test('spear duel: posture break and two deathblows win it', () => {
+    const sim = spearDuel(2.6);
+    for (let round = 1; round <= 2; round++) {
+      sim.player.pos = { x: 0, y: 0, z: -1.3 }; sim.boss.pos = { x: 0, y: 0, z: 1.3 };
+      sim.player.yaw = 0; sim.boss.yaw = Math.PI; sim.player.state = 'free';
+      sim.boss.stats.posture = sim.boss.stats.maxPosture - 1;
+      const probe = spearDuel(2.6);
+      forceBossString(probe, 'pokes', 'stop');
+      let H = -1;
+      for (let i = 0; i < 200 && H < 0; i++) if (has(step(probe, idle()), 'playerHit')) H = i;
+      forceBossString(sim, 'pokes', 'stop');
+      const ev = run(sim, H + 1, (i) => (i === H - 2 ? press('deflect') : idle()));
+      assert(has(ev, 'postureBreak') && sim.boss.state === 'broken', `round ${round}: posture should break (${sim.boss.state})`);
+      const db = run(sim, 40, (i) => (i === 20 ? press('attack') : idle()));
+      assert(has(db, 'deathblow'), `round ${round}: deathblow should start`);
+      const end = run(sim, config.player.deathblow.frames + 120);
+      if (round === 1) assert(has(end, 'phase') && sim.boss.state !== 'dead', 'one deathblow is not enough');
+      else assert(has(end, 'bossDefeated') && sim.boss.state === 'dead', 'second deathblow should win the duel');
+    }
+  });
+
+  test('spear AI: keeps her distance and mixes jabs, thrusts and sweeps', () => {
+    const live = createSim({ seed: 7, opponent: 'spear' });
+    const moves = new Set();
+    let near = 0, frames = 0;
+    for (let i = 0; i < 5000; i++) {
+      live.player.stats.vitality = 100;
+      for (const e of stepSim(live, makeInput())) if (e.type === 'bossMove') moves.add(e.move);
+      const b = live.boss, p = live.player;
+      if (b.state === 'strafe' || b.state === 'approach' || b.state === 'idle') { frames++; if (Math.hypot(b.pos.x - p.pos.x, b.pos.z - p.pos.z) < 2.4) near++; }
+    }
+    for (const m of ['jab', 'thrust', 'sweep']) assert(moves.has(m), `should use ${m}: ${[...moves]}`);
+    assert(near / frames < 0.25, `she should rarely stand close outside attacks (${(near / frames).toFixed(2)})`);
   });
 
   test('level determinism: same seed + inputs = identical state', () => {

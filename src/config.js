@@ -136,6 +136,7 @@ export const config = {
       turtleRatio: 0.65, // fraction of that window spent guarding near him counts as turtling
       turtlePerilousMult: 3.0,
       afterHitRetaliate: 0.6, // chance to answer immediately after hitstun
+      backOff: 0.6, // while circling closer than closeRange - 0.8 he steps back at this fraction of walkSpeed
     },
     // Individual moves. lunge = m/s forward during startup+active. track = deg/s turning toward you during startup.
     moves: {
@@ -360,6 +361,48 @@ const bruteStrings = {
   counter: { moves: ['slashC'], range: [0, 99], weight: 0 },
 };
 config.brute = { ...deepMerge(JSON.parse(JSON.stringify(config.boss)), bruteOverrides), strings: bruteStrings };
+
+// The spear fighter: guards the courtyard in the level, and is her own duel (mode 4). Long reach,
+// many thrusts (the mikiri test), wide low sweeps to jump. She keeps her distance: closeRange is
+// large, so she backs off while circling when you crowd her. Two deathblows.
+const spearOverrides = {
+  name: 'Shirane Aoi · Spear of the Inner Court',
+  radius: 0.48,
+  maxVitality: 170,
+  maxPosture: 110,
+  walkSpeed: 2.5,
+  runSpeed: 5.2,
+  strafeSpeed: 2.2,
+  turnRate: 320,
+  postureRegen: { delay: 50, perSecond: 10 },
+  deflectAfterBlocks: 3,
+  deathblowsToKill: 2,
+  patrolSpeed: 1.1,
+  staggerFrames: 54, // a mikiri on the long shaft costs her more
+  ai: { closeRange: 3.5, midRange: 7.0, attackChance: 0.42, strafeFrames: [30, 70], afterStringRest: [16, 40], afterHitRetaliate: 0.5, backOff: 1.4 },
+  moves: {
+    // quick pokes from range; deflectable
+    jab:    { startup: 15, active: 4, recovery: 20, link: 5, range: 3.7, arc: 36,  damage: 11, postureDmg: 15, deflectPosture: 12, lunge: 1.8, track: 280 },
+    jab2:   { startup: 11, active: 4, recovery: 22, link: 5, range: 3.7, arc: 36,  damage: 11, postureDmg: 15, deflectPosture: 12, lunge: 2.2, track: 240 },
+    // shaft swing across the body (close range, wide)
+    swing:  { startup: 20, active: 6, recovery: 28, link: 7, range: 3.3, arc: 170, damage: 15, postureDmg: 22, deflectPosture: 16, lunge: 1.4, track: 200 },
+    // overhead slam with the full length of the spear
+    slam:   { startup: 30, active: 6, recovery: 32, link: 8, range: 3.9, arc: 50,  damage: 22, postureDmg: 32, deflectPosture: 22, lunge: 2.4, track: 150 },
+    // perilous: the long lunging thrust (mikiri counter) and the low reaping sweep (jump)
+    thrust: { startup: 32, active: 7, recovery: 42, link: 10, range: 4.3, arc: 40,  damage: 28, postureDmg: 30, deflectPosture: 18, lunge: 7.0, track: 150, perilous: 'thrust' },
+    sweep:  { startup: 28, active: 8, recovery: 40, link: 10, range: 3.9, arc: 260, damage: 26, postureDmg: 0,  deflectPosture: 0,  lunge: 1.2, track: 110, perilous: 'sweep', clearHeight: 0.45 },
+  },
+};
+const spearStrings = {
+  pokes:   { moves: ['jab', 'jab2'], branch: [['thrust', 1.4], ['jab', 1.2], ['stop', 1]], range: [1.5, 4.3], weight: 3 },
+  flurry:  { moves: ['jab', 'jab2', 'jab'], branch: [['jab2', 1], ['sweep', 0.8], ['stop', 1.5]], range: [2.0, 4.3], weight: 2 },
+  reap:    { moves: ['swing'], branch: [['sweep', 1.2], ['jab2', 1], ['stop', 1]], range: [0, 3.5], weight: 2 },
+  slam:    { moves: ['slam', 'jab2'], branch: [['thrust', 1], ['stop', 1.5]], range: [1.5, 4.3], weight: 1.5 },
+  thrust:  { moves: ['thrust'], range: [3.0, 8.0], weight: 1.2, perilous: true },
+  sweep:   { moves: ['sweep'], range: [0, 3.9], weight: 1, perilous: true },
+  counter: { moves: ['jab2', 'swing'], range: [0, 99], weight: 0 },
+};
+config.spear = { ...deepMerge(JSON.parse(JSON.stringify(config.boss)), spearOverrides), moves: spearOverrides.moves, strings: spearStrings }; // her own move list only
 
 // ----------------------------------------------------------------------------
 //  Stealth (Milestone 3). Enemies fill an awareness meter while they can see you:

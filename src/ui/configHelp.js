@@ -93,6 +93,7 @@ const EXACT = {
   'boss.ai.turtleRatio': 'Share of that time spent guarding near him that counts as turtling.',
   'boss.ai.turtlePerilousMult': 'How much likelier perilous attacks get when you turtle.',
   'boss.ai.afterHitRetaliate': 'Chance he answers immediately after you hit him.',
+  'boss.ai.backOff': 'How fast he backs away when you crowd him while he circles (fraction of walk speed). The spear fighter keeps her distance with a high value.',
 
   'difficulty.easy.perfectWindowBonus': 'Easy mode: extra perfect-deflect frames added to perfectWindow.',
   'difficulty.easy.spamPenaltyMult': 'Easy mode: deflect-spam penalty is multiplied by this (0.5 = half as harsh).',
@@ -202,7 +203,7 @@ export function describeConfig(path, config) {
   let key = path.join('.');
   if (key.startsWith('trainee.')) key = 'boss.' + key.slice(8); // same meaning
   if (key.startsWith('boss2.')) key = 'boss.' + key.slice(6); // phase 2
-  for (const k of ['guard.', 'brute.']) if (key.startsWith(k)) key = 'boss.' + key.slice(k.length);
+  for (const k of ['guard.', 'brute.', 'spear.']) if (key.startsWith(k)) key = 'boss.' + key.slice(k.length);
   let tip = EXACT[key];
   if (!tip) for (const [pat, t] of Object.entries(PATTERNS)) if (match(pat, key.split('.'))) { tip = t; break; }
   // nicer labels for mix-up weights: "branch → slashC"
