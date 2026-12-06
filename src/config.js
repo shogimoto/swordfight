@@ -7,6 +7,9 @@
 //  apply instantly and "Copy JSON" gives you the edited values to paste back here.
 // ============================================================================
 
+// Bumped by the tweak panel so derived values (Easy mode) are rebuilt.
+export const configMeta = { version: 0 };
+
 export const config = {
   input: {
     bufferFrames: 8, // how long an attack/dodge/jump press is remembered while you are busy
@@ -152,12 +155,28 @@ export const config = {
     },
   },
 
+  difficulty: {
+    // Easy mode (tick it in the menu). Applied on top of all the values above.
+    easy: {
+      perfectWindowBonus: 6, // extra perfect-deflect frames
+      spamPenaltyMult: 0.5, // deflect-spam penalty scaled by this
+      bossStartupMult: 1.3, // enemy wind-ups this much longer (easier to read)
+      bossDamageMult: 0.6, // health damage you take
+      playerPostureTakenMult: 0.6, // posture you take from blocks, deflects and hits
+      bossPostureTakenMult: 1.3, // posture he takes from your deflects, counters and hits
+      attackChanceMult: 0.75, // he attacks less often
+    },
+  },
+
   arena: {
-    radius: 16,
-    pillars: [
-      [7, 7], [-7, 7], [7, -7], [-7, -7],
-    ],
-    pillarRadius: 0.55,
+    // Rectangles are [xMin, zMin, xMax, zMax] in metres. The boss's back wall is the room's zMax edge.
+    room: [-9, -12, 9, 9],
+    veranda: [-9, 8, 9, 12.5], // reachable once the back wall breaks (phase 2)
+    garden: [-17, 11.5, 17, 27],
+    ceiling: 4.6,
+    pillars: [[-5, -7], [5, -7], [-5, 0], [5, 0], [-5, 6.5], [5, 6.5]],
+    pillarRadius: 0.32,
+    gardenRocks: [[-9, 18, 1.3], [10, 20, 1.6], [4, 24, 1.0], [-3, 22.5, 0.7]],
   },
 
   camera: {
@@ -222,3 +241,34 @@ function deepMerge(base, over) {
   return out;
 }
 config.trainee = { ...deepMerge(JSON.parse(JSON.stringify(config.boss)), traineeOverrides), strings: traineeStrings };
+
+// ----------------------------------------------------------------------------
+//  Boss phase 2 (after the first deathblow): built from phase 1 at load time,
+//  then shown as "boss2" in the tweak panel. Faster, adds a delayed slash and a grab.
+// ----------------------------------------------------------------------------
+const PHASE2_STARTUP_MULT = 0.85; // phase-1 wind-ups x this
+const PHASE2_LINK_MULT = 0.8; // gaps inside strings x this
+const PHASE2_SPEED_MULT = 1.15; // walk/run/strafe x this
+function buildPhase2(b) {
+  const c = JSON.parse(JSON.stringify(b));
+  c.name = 'Kuroba Sōen · Unbound';
+  for (const m of Object.values(c.moves)) {
+    m.startup = Math.round(m.startup * PHASE2_STARTUP_MULT);
+    m.link = Math.round(m.link * PHASE2_LINK_MULT);
+  }
+  for (const k of ['walkSpeed', 'runSpeed', 'strafeSpeed']) c[k] = +(c[k] * PHASE2_SPEED_MULT).toFixed(2);
+  c.ai.attackChance = 0.5;
+  c.ai.afterStringRest = [12, 34];
+  c.maxPosture = 150;
+  // hold: frames of the wind-up where he freezes with the blade raised (the delay you must wait out)
+  c.moves.delayed = { startup: 48, hold: [12, 40], active: 6, recovery: 30, link: 8, range: 2.9, arc: 120, damage: 20, postureDmg: 24, deflectPosture: 18, lunge: 2.6, track: 220 };
+  // grab: perilous, ignores guard and deflect. Dodge it (or hop it). throwFrames = how long you are held.
+  c.moves.grab = { startup: 30, active: 6, recovery: 44, link: 10, range: 2.4, arc: 80, damage: 32, postureDmg: 0, deflectPosture: 0, lunge: 4.0, track: 220, perilous: 'grab', clearHeight: 0.6, throwFrames: 76 };
+  c.strings.flurry.branch = [['slashC', 2.5], ['delayed', 2], ['thrust', 1.2], ['stop', 0.8]];
+  c.strings.lungeCut.branch = [['sweep', 1.2], ['delayed', 1.2], ['stop', 1.5]];
+  c.strings.feint = { moves: ['slashB', 'delayed'], branch: [['grab', 1], ['slashA', 1], ['stop', 2]], range: [0, 3.4], weight: 2 };
+  c.strings.grab = { moves: ['grab'], range: [0, 3.0], weight: 1.2, perilous: true };
+  c.strings.delayedCut = { moves: ['delayed'], branch: [['slashB', 1], ['stop', 1.5]], range: [0, 3.2], weight: 1 };
+  return c;
+}
+config.boss2 = buildPhase2(config.boss);

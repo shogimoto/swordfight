@@ -11,13 +11,15 @@
 import { config } from '../config.js';
 import { DT, DEG, turnToward, yawTo, dist2D } from '../core/math.js';
 import { createStats, regenPosture } from '../combat/stats.js';
+import { resolveOpponentCfg } from '../combat/difficulty.js';
 
-export function createBoss(x = 0, z = 4, opponent = 'boss') {
-  const c = config[opponent] || config.boss;
-  return {
+export function createBoss(x = 0, z = 4, opponent = 'boss', difficulty = 'normal') {
+  const c = resolveOpponentCfg(opponent, difficulty);
+  const b = {
     kind: 'boss',
     opponent,
-    cfg: c, // live reference: tweak-panel edits apply immediately
+    cfgName: opponent, // becomes e.g. 'boss2' in phase 2
+    difficulty,
     pos: { x, y: 0, z },
     prev: { x, y: 0, z, yaw: Math.PI },
     yaw: Math.PI,
@@ -44,6 +46,9 @@ export function createBoss(x = 0, z = 4, opponent = 'boss') {
     forcedBranch: null, // tests: force the mix-up choice
     retaliate: false,
   };
+  // Live lookup so tweak-panel edits (and Easy-mode rebuilds) apply immediately.
+  Object.defineProperty(b, 'cfg', { get() { return resolveOpponentCfg(b.cfgName, b.difficulty); }, enumerable: false });
+  return b;
 }
 
 function setState(b, state, stun = 0) {
@@ -211,12 +216,24 @@ export function updateBoss(sim) {
           sim.events.push({ type: 'bossDefeated' });
         } else {
           b.phase++;
+          const next = b.opponent + b.phase;
+          if (config[next]) b.cfgName = next;
+          b.stats.maxVitality = b.cfg.maxVitality;
+          b.stats.maxPosture = b.cfg.maxPosture;
           b.stats.vitality = b.stats.maxVitality;
           b.stats.posture = 0;
           setState(b, 'rest', 90);
           sim.events.push({ type: 'phase', phase: b.phase });
+          if (b.phase === 2 && b.opponent === 'boss') {
+            sim.wallBroken = true;
+            sim.events.push({ type: 'wallBreak' });
+          }
         }
       }
+      break;
+    case 'throw':
+      face(b, p, c.turnRate * 0.5);
+      if (b.t >= b.stun) setState(b, 'rest', 30);
       break;
     case 'dead':
       break;

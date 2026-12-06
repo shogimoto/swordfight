@@ -89,6 +89,13 @@ const EXACT = {
   'boss.ai.turtlePerilousMult': 'How much likelier perilous attacks get when you turtle.',
   'boss.ai.afterHitRetaliate': 'Chance he answers immediately after you hit him.',
 
+  'difficulty.easy.perfectWindowBonus': 'Easy mode: extra perfect-deflect frames added to perfectWindow.',
+  'difficulty.easy.spamPenaltyMult': 'Easy mode: deflect-spam penalty is multiplied by this (0.5 = half as harsh).',
+  'difficulty.easy.bossStartupMult': 'Easy mode: enemy wind-ups are this much longer (1.3 = 30% slower to read).',
+  'difficulty.easy.bossDamageMult': 'Easy mode: health damage you take is multiplied by this.',
+  'difficulty.easy.playerPostureTakenMult': 'Easy mode: posture you take from blocks, deflects and hits is multiplied by this.',
+  'difficulty.easy.bossPostureTakenMult': 'Easy mode: posture he takes from your deflects, counters and hits is multiplied by this.',
+  'difficulty.easy.attackChanceMult': 'Easy mode: his attack chance is multiplied by this (lower = more breathing room).',
   'camera.distance': 'Camera distance behind you (free camera).',
   'camera.height': 'Camera height (free camera).',
   'camera.lockDistance': 'Camera distance while locked on.',
@@ -125,6 +132,9 @@ const PATTERNS = {
   '*.moves.*.deflectPosture': 'Posture damage HE takes when you perfect-deflect this move.',
   '*.moves.*.lunge': 'How far he travels forward during the attack (m/s). High = long gap-closer.',
   '*.moves.*.track': 'How well he turns to follow you during the wind-up (deg/s). Lower = easier to sidestep.',
+  '*.moves.*.hold.0': 'Delayed attack: frame where he freezes with the blade raised.',
+  '*.moves.*.hold.1': 'Delayed attack: frame where he resumes the swing. Longer hold = nastier delay.',
+  '*.moves.*.throwFrames': 'Grab: how long you are held and thrown (you cannot act).',
   '*.moves.*.clearHeight': 'How high your feet must be to jump over the sweep.',
   '*.strings.*.weight': 'How often he picks this string, relative to the others (0 = never).',
   '*.strings.*.range.0': 'Closest distance at which he will use this string.',
@@ -141,6 +151,7 @@ function match(pattern, path) {
 export function describeConfig(path, config) {
   let key = path.join('.');
   if (key.startsWith('trainee.')) key = 'boss.' + key.slice(8); // same meaning
+  if (key.startsWith('boss2.')) key = 'boss.' + key.slice(6); // phase 2
   let tip = EXACT[key];
   if (!tip) for (const [pat, t] of Object.entries(PATTERNS)) if (match(pat, key.split('.'))) { tip = t; break; }
   // nicer labels for mix-up weights: "branch → slashC"

@@ -15,10 +15,10 @@ npm test             # Node replay tests + headless Playwright harness on the bu
 | --- | --- | --- |
 | `src/config.js` | **Every tunable value** (frames @ 60 Hz, m/s, degrees) | Add new values here, never hard-code timings |
 | `src/core/` | `sim.js` deterministic 60 Hz step, `loop.js` fixed-timestep loop, `inputFrame.js`, `inputBuffer.js`, `devices.js` (KBM + gamepad), `rng.js`, `math.js` | Sim never touches DOM/Three/wall-clock/`Math.random` |
-| `src/combat/` | `stats.js` posture/vitality, `player.js` player state machine, `hits.js` hit detection + resolution (deflect, mikiri, jump-kick, deathblow) | Guards (Milestone 3) should reuse `stats.js` + the `hits.js` pattern |
-| `src/ai/` | `boss.js` boss state machine, attack strings, weighted choice, turtle/spam meters | Phase 2 goes here (data in `config.boss`) |
-| `src/world/` | `collision.js` (pure: arena bounds, pillars, raycast), `arena.js` (Three.js test arena) | Dojo/terrain replace `arena.js`; keep collision data pure |
-| `src/fx/` | `characters.js` primitive fighters + procedural poses, `trail.js`, `sparks.js`, `camera.js`, `hud.js`, `audio.js` (Web Audio synth) | Render-only; reads sim state + events |
+| `src/combat/` | `difficulty.js` Easy-mode preset, `stats.js` posture/vitality, `player.js` player state machine, `hits.js` hit detection + resolution (deflect, mikiri, jump-kick, deathblow) | Guards (Milestone 3) should reuse `stats.js` + the `hits.js` pattern |
+| `src/ai/` | `boss.js` boss state machine, attack strings, weighted choice, turtle/spam meters, phase switch (`config.boss2`), grab/throw | Opponents are data: `config.boss`, `config.boss2`, `config.trainee` |
+| `src/world/` | `collision.js` (pure: walkable rectangles from `config.arena`, pillars, rocks, camera ray), `dojo.js` (dojo interior, breakable back wall, veranda + garden) | Outdoor level (M3) adds regions to `config.arena`; keep collision data pure |
+| `src/fx/` | `characters.js` primitive fighters + procedural poses, `trail.js`, `sparks.js`, `screen.js` (flash, vignette, shockwave), `camera.js`, `hud.js`, `audio.js` (Web Audio synth, ambience, phase-2 drums) | Render-only; reads sim state + events |
 | `src/stealth/` | Empty (Milestone 3) | |
 | `src/ui/` | `tweak.js` live config panel | |
 | `tests/` | `scenarios.js` replay scenarios (self-contained), `run-node.mjs`, `run-browser.mjs` | Add a scenario for every new timing rule |

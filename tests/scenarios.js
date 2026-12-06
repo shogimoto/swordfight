@@ -29,12 +29,13 @@ export function scenarios(api) {
   const has = (events, type) => events.some((e) => e.type === type);
 
   // Frame index (0-based step count after the string starts) on which the boss's first hit connects.
-  function hitFrame(stringName, gap = 2.2, branch = 'stop') {
+  function hitFrame(stringName, gap = 2.2, branch = 'stop', setup = null) {
     const sim = duel(gap);
+    if (setup) setup(sim);
     forceBossString(sim, stringName, branch);
     for (let i = 0; i < 300; i++) {
       const ev = step(sim, idle());
-      if (has(ev, 'playerHit')) return i;
+      if (has(ev, 'playerHit') || has(ev, 'grabbed')) return i;
     }
     throw new Error('boss never connected with ' + stringName);
   }
@@ -150,7 +151,7 @@ export function scenarios(api) {
   test('posture break -> deathblow -> phase 2 -> second deathblow kills', () => {
     const sim = duel();
     for (let round = 1; round <= 2; round++) {
-      const H = hitFrame('flurry');
+      const H = hitFrame('flurry', 2.2, 'stop', (s) => { s.boss.cfgName = sim.boss.cfgName; });
       sim.boss.stats.posture = sim.boss.stats.maxPosture - 1;
       sim.player.pos = { x: 0, y: 0, z: -1.1 }; sim.boss.pos = { x: 0, y: 0, z: 1.1 };
       sim.player.yaw = 0; sim.boss.yaw = Math.PI; sim.player.state = 'free';
@@ -281,6 +282,72 @@ export function scenarios(api) {
       for (const e of stepSim(live, makeInput())) if (e.type === 'bossMove') moves.add(e.move);
     }
     assert(moves.size >= 3, 'trainee should attack with several moves: ' + [...moves]);
+  });
+
+  const phase2 = (s) => { s.boss.cfgName = 'boss2'; };
+
+  test('phase 2: faster strings; the delayed slash beats an early deflect', () => {
+    assert(config.boss2.moves.slashA.startup < config.boss.moves.slashA.startup, 'phase 2 should be faster');
+    const Hn = hitFrame('flurry', 2.2, 'stop', phase2); // when a normal phase-2 slash would land
+    const H = hitFrame('delayedCut', 2.2, 'stop', phase2);
+    assert(H > Hn + 15, `delayed hit (${H}) should land well after a normal slash (${Hn})`);
+    for (const [k, expect] of [[Hn, 'playerHit'], [H - 3, 'perfectDeflect']]) {
+      const sim = duel(); phase2(sim);
+      forceBossString(sim, 'delayedCut', 'stop');
+      const ev = run(sim, H + 1, (i) => (i === k ? press('deflect') : idle()));
+      assert(has(ev, expect), `deflect at ${k}: expected ${expect}, got ${ev.map((e) => e.type)}`);
+    }
+  });
+
+  test('phase 2 grab: guard and deflect do nothing, a dodge or a hop escapes', () => {
+    const H = hitFrame('grab', 2.0, 'stop', phase2);
+    const tries = [
+      ['hold guard', (i) => (i === H - 30 ? press('deflect') : i > H - 30 ? holdDeflect() : idle()), true],
+      ['perfect deflect', (i) => (i === H - 2 ? press('deflect') : idle()), true],
+      ['side dodge', (i) => (i === H - 4 ? press('dodge', { moveX: 1 }) : idle()), false],
+      ['jump', (i) => (i === H - 10 ? press('jump') : idle()), false],
+    ];
+    for (const [name, fn, grabbed] of tries) {
+      const sim = duel(2.0); phase2(sim);
+      forceBossString(sim, 'grab', 'stop');
+      const ev = run(sim, H + 8, fn);
+      assert(has(ev, 'grabbed') === grabbed, `${name}: grabbed should be ${grabbed}`);
+      if (grabbed) assert(sim.player.state === 'grabbed' && sim.player.stats.vitality < config.player.maxVitality, name + ': grab state + damage');
+    }
+  });
+
+  test('phase 2 opens the back wall; before that the dojo walls hold', () => {
+    const sim = createSim({ bossAI: false, player: [0, 8.95], boss: [0, -3] });
+    run(sim, 2);
+    assert(sim.player.pos.z <= config.arena.room[3] - config.player.radius + 1e-6, 'wall should stop you: z=' + sim.player.pos.z);
+    sim.boss.stats.posture = sim.boss.stats.maxPosture;
+    sim.boss.state = 'broken'; sim.boss.t = 0;
+    sim.player.pos = { x: 0, y: 0, z: -1.5 }; sim.player.yaw = Math.PI;
+    const ev = run(sim, 2 + config.player.deathblow.frames + 30, (i) => (i === 0 ? press('attack') : idle()));
+    assert(has(ev, 'wallBreak') && sim.wallBroken && sim.boss.cfgName === 'boss2', 'wall should break at phase 2');
+    sim.player.pos = { x: 0, y: 0, z: 16 };
+    run(sim, 2);
+    assert(sim.player.pos.z > 15, 'garden should be walkable after the wall breaks');
+  });
+
+  test('easy mode: wider perfect window, slower wind-ups, softer posture; normal untouched', () => {
+    const E = config.difficulty.easy;
+    const mk = (difficulty) => { const s = createSim({ bossAI: false, player: [0, -1.1], boss: [0, 1.1], difficulty }); s.boss.yaw = Math.PI; return s; };
+    const normal = mk('normal'), easy = mk('easy');
+    const m = config.boss.moves.slashA;
+    assert(easy.boss.cfg.moves.slashA.startup === Math.round(m.startup * E.bossStartupMult), 'easy startup');
+    assert(normal.boss.cfg.moves.slashA.startup === m.startup && config.boss.moves.slashA.startup === m.startup, 'normal must stay untouched');
+    let H = -1;
+    const probe = mk('easy');
+    forceBossString(probe, 'flurry', 'stop');
+    for (let i = 0; i < 200 && H < 0; i++) if (has(step(probe, idle()), 'playerHit')) H = i;
+    const k = W + 3; // a block on normal, still perfect on easy
+    forceBossString(easy, 'flurry', 'stop');
+    const ev = run(easy, H + 1, (i) => (i === H - k ? press('deflect') : i > H - k ? holdDeflect() : idle()));
+    assert(easy.player.perfectWindowNow === W + E.perfectWindowBonus, 'easy window ' + easy.player.perfectWindowNow);
+    assert(has(ev, 'perfectDeflect'), 'late-ish deflect should be perfect on easy: ' + ev.map((e) => e.type));
+    assert(near(easy.boss.stats.posture, m.deflectPosture * E.bossPostureTakenMult), 'boss posture taken x' + E.bossPostureTakenMult);
+    assert(near(easy.player.stats.posture, m.postureDmg * config.combat.perfectDeflectSelfPosture * E.playerPostureTakenMult), 'player posture softened');
   });
 
   return list;

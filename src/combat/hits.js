@@ -34,6 +34,7 @@ export function breakBoss(sim) {
 
 function bossPosture(sim, amount) {
   const b = sim.boss;
+  amount *= sim.mods.bossPostureTakenMult;
   if (addPosture(b.stats, amount, b.cfg.postureRegen)) { breakBoss(sim); return true; }
   return false;
 }
@@ -57,6 +58,20 @@ export function resolveBossAttack(sim) {
     return;
   }
 
+  // Grab: ignores guard and deflect. Hop or dodge through it.
+  if (m.perilous === 'grab') {
+    if (p.pos.y > m.clearHeight || isInvulnerable(p)) return;
+    b.hitDone = true;
+    const dead = addDamage(p.stats, m.damage);
+    p.pos.y = 0; p.vy = 0;
+    hitstop(sim, C.hitstop.hitPlayer);
+    sim.events.push({ type: 'grabbed', at, shake: C.shake.hit });
+    if (dead) { setState(p, 'dead'); p.lockOn = false; sim.events.push({ type: 'playerDied' }); return; }
+    setState(p, 'grabbed', m.throwFrames);
+    setBossState(b, 'throw', m.throwFrames);
+    return;
+  }
+
   // Sweep: hopping over it is the counter. Keep checking: landing inside the active frames still gets you hit.
   if (m.perilous === 'sweep' && p.pos.y > m.clearHeight) {
     if (p.jumpKickUntil < sim.activeFrame) sim.events.push({ type: 'sweepDodged', at });
@@ -71,7 +86,7 @@ export function resolveBossAttack(sim) {
   const perfect = guarding && p.guardT < p.perfectWindowNow;
 
   if (perfect && m.perilous !== 'sweep') {
-    addPosture(p.stats, m.postureDmg * C.perfectDeflectSelfPosture, P.postureRegen);
+    addPosture(p.stats, m.postureDmg * C.perfectDeflectSelfPosture * sim.mods.playerPostureTakenMult, P.postureRegen);
     setState(p, 'deflectstun', P.perfectDeflectStun);
     hitstop(sim, C.hitstop.perfectDeflect);
     sim.events.push({ type: 'perfectDeflect', at, shake: C.shake.perfectDeflect });
@@ -79,7 +94,7 @@ export function resolveBossAttack(sim) {
     return;
   }
   if (guarding && !m.perilous) {
-    const broke = addPosture(p.stats, m.postureDmg * C.blockSelfPosture, P.postureRegen);
+    const broke = addPosture(p.stats, m.postureDmg * C.blockSelfPosture * sim.mods.playerPostureTakenMult, P.postureRegen);
     if (broke) {
       setState(p, 'guardbroken', P.guardBreakStun);
       hitstop(sim, C.hitstop.postureBreak);
@@ -94,7 +109,7 @@ export function resolveBossAttack(sim) {
 
   // Clean hit.
   const dead = addDamage(p.stats, m.damage);
-  const broke = addPosture(p.stats, m.postureDmg * C.hitSelfPosture, P.postureRegen);
+  const broke = addPosture(p.stats, m.postureDmg * C.hitSelfPosture * sim.mods.playerPostureTakenMult, P.postureRegen);
   p.pos.y = 0; p.vy = 0;
   hitstop(sim, C.hitstop.hitPlayer);
   sim.events.push({ type: 'playerHit', at, perilous: m.perilous || null, shake: C.shake.hit });
@@ -127,7 +142,7 @@ export function resolvePlayerAttack(sim) {
       // He deflects you and answers immediately.
       b.blockStreak = 0;
       b.attackPresses.length = 0;
-      addPosture(p.stats, a.postureDmg * 1.5, config.player.postureRegen);
+      addPosture(p.stats, a.postureDmg * 1.5 * sim.mods.playerPostureTakenMult, config.player.postureRegen);
       setState(p, 'recoil', config.player.recoilStun);
       hitstop(sim, C.hitstop.perfectDeflect);
       sim.events.push({ type: 'bossDeflect', at, shake: C.shake.perfectDeflect });

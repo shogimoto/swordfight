@@ -66,8 +66,8 @@ function startGuard(sim, p) {
   const f = sim.activeFrame;
   const gap = f - p.lastDeflectPress;
   if (gap >= d.penaltyDecay) p.deflectPenalty = 0;
-  else if (gap < d.spamWindow) p.deflectPenalty += d.spamPenalty;
-  p.perfectWindowNow = Math.max(d.minWindow, d.perfectWindow - p.deflectPenalty);
+  else if (gap < d.spamWindow) p.deflectPenalty += d.spamPenalty * sim.mods.spamPenaltyMult;
+  p.perfectWindowNow = Math.max(d.minWindow, d.perfectWindow + sim.mods.perfectWindowBonus - p.deflectPenalty);
   p.lastDeflectPress = f;
   setState(p, 'guard');
   p.guardT = 0;
@@ -234,6 +234,17 @@ export function updatePlayer(sim, input) {
         setState(p, 'land', j.landingLag);
         sim.events.push({ type: 'land' });
       }
+      break;
+    }
+    case 'grabbed': {
+      // held, then thrown away from him
+      const b = sim.boss;
+      const k = p.t / p.stun;
+      if (k > 0.45 && k < 0.65) {
+        const a = yawTo(b.pos.x, b.pos.z, p.pos.x, p.pos.z);
+        p.pos.x += Math.sin(a) * 9 * DT; p.pos.z += Math.cos(a) * 9 * DT;
+      }
+      if (p.t >= p.stun) { setState(p, 'free'); }
       break;
     }
     case 'land':

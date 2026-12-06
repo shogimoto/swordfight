@@ -119,4 +119,50 @@ export const sfx = {
   step() { if (!ctx) return; burst({ dur: 0.12, gain: 0.25, type: 'bandpass', freq: 300, q: 0.7 }); },
   lock() { if (!ctx) return; tone(1200, 1500, 0.06, 0.08, 'sine'); },
   death() { if (!ctx) return; tone(220, 55, 1.6, 0.4, 'sawtooth'); },
+  grab() { if (!ctx) return; burst({ dur: 0.3, gain: 0.8, type: 'lowpass', freq: 500 }); tone(120, 50, 0.5, 0.7, 'triangle', 0.55); burst({ dur: 0.3, gain: 0.7, type: 'lowpass', freq: 700, when: 0.6 }); },
+  paper() { if (!ctx) return; burst({ dur: 0.25, gain: 0.5, type: 'highpass', freq: 2500, q: 0.5 }); burst({ dur: 0.15, gain: 0.3, type: 'bandpass', freq: 1200, when: 0.05 }); },
+  wallBreak() {
+    if (!ctx) return;
+    tone(70, 30, 1.2, 1.0, 'sine');
+    burst({ dur: 0.9, gain: 1.0, type: 'lowpass', freq: 900 });
+    for (let i = 0; i < 8; i++) burst({ dur: 0.12, gain: 0.5, type: 'bandpass', freq: 600 + Math.random() * 1500, when: 0.1 + i * 0.09 + Math.random() * 0.05 });
+  },
+  // Quiet night ambience: filtered wind + cricket chirps. Starts once.
+  ambience() {
+    if (!ctx || ambient) return;
+    ambient = true;
+    const s = ctx.createBufferSource(); s.buffer = noise; s.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 380;
+    const g = ctx.createGain(); g.gain.value = 0.05;
+    const lfo = ctx.createOscillator(); lfo.frequency.value = 0.13;
+    const lg = ctx.createGain(); lg.gain.value = 0.03;
+    lfo.connect(lg); lg.connect(g.gain); lfo.start();
+    s.connect(f); f.connect(g); g.connect(master); s.start();
+    const chirp = () => {
+      if (!ctx) return;
+      const t0 = ctx.currentTime;
+      for (let i = 0; i < 3; i++) partials([[4200 + Math.random() * 300, 1, 1]], 0.04, 0.015, i * 0.07);
+      setTimeout(chirp, 900 + Math.random() * 2600);
+      return t0;
+    };
+    setTimeout(chirp, 1500);
+  },
+};
+
+// Phase-2 taiko pulse: low drum hits on a loose 8-beat pattern.
+let ambient = false;
+let drumTimer = 0;
+export const music = {
+  start() {
+    if (!ctx || drumTimer) return;
+    const pattern = [1, 0, 0.5, 0, 1, 0, 0.6, 0.4];
+    let i = 0;
+    drumTimer = setInterval(() => {
+      const v = pattern[i++ % pattern.length];
+      if (!v) return;
+      tone(85, 48, 0.5, 0.5 * v, 'sine');
+      burst({ dur: 0.08, gain: 0.25 * v, type: 'lowpass', freq: 300 });
+    }, 300);
+  },
+  stop() { if (drumTimer) { clearInterval(drumTimer); drumTimer = 0; } },
 };

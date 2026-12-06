@@ -8,6 +8,7 @@
 </head>
 <body>
 <canvas id="game"></canvas>
+<div id="screenfx"><div class="flash"></div><div class="vignette"></div><div class="peril"></div></div>
 <div id="hud"></div>
 <div id="tweak"></div>
 <button id="tweak-btn" title="Tweak config (Tab / F2)">⚙ Tweak</button>
@@ -18,6 +19,7 @@
       <button data-opp="trainee"><b>1 · Training partner</b><span>Slow, telegraphed, few mix-ups. One deathblow.</span></button>
       <button data-opp="boss"><b>2 · Kuroba Sōen</b><span>The phase-1 boss. Two deathblows.</span></button>
     </div>
+    <label class="easy"><input type="checkbox" id="easy"> <b>Easy mode</b> <span>wider deflect window, slower wind-ups, softer posture damage</span></label>
     <p class="click">Pick an opponent · or click anywhere to continue</p>
     <div class="cols">
       <div><h3>Keyboard + mouse</h3>
@@ -25,11 +27,11 @@
       <div><h3>Gamepad</h3>
         <p><b>RB/R1</b> attack · <b>LB/L1</b> deflect<br><b>B/Circle</b> dodge · <b>A/Cross</b> jump<br><b>R3</b> lock-on · <b>L3</b> crouch<br><b>Back</b> restart · <b>Start</b> pause</p></div>
     </div>
-    <p class="small"><b>R</b> restart · <b>Esc</b> then <b>1</b>/<b>2</b> switch opponent · <b>T</b> frame-data overlay · <b>Tab</b> / <b>F2</b> tweak config · <b>H</b> help</p>
+    <p class="small"><b>R</b> restart · <b>Esc</b> then <b>1</b>/<b>2</b> switch opponent, <b>E</b> easy mode · <b>T</b> frame-data overlay · <b>Tab</b> / <b>F2</b> tweak config · <b>H</b> help</p>
   </div>
 </div>
 <div id="help" class="hidden">
-  <b>Counters</b>: 危 thrust → dodge <i>toward</i> him (mikiri) or perfect deflect · 危 sweep → jump, then jump again to kick his head.<br>
+  <b>Counters</b>: 危 thrust → dodge <i>toward</i> him (mikiri) or perfect deflect · 危 sweep → jump, then jump again to kick his head · 危 grab (phase 2) → dodge sideways or back.<br>
   Break his posture (deflects, mikiri, kicks) → press attack on the red marker for a deathblow. Two deathblows win.
 </div>
 <script type="module" src="./src/main.js"></script>

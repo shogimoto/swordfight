@@ -14,10 +14,11 @@ const POSES = {
   rising:  { wind: { yaw: -1.2, pitch: 0.9, reach: 0.0, lean: 0.1, twist: -0.4 }, end: { yaw: 0.9, pitch: -1.6, reach: 0.1, lean: -0.05, twist: 0.4 } },
   thrust:  { wind: { yaw: -0.05, pitch: -0.1, reach: -0.55, lean: -0.15, twist: -0.5 }, end: { yaw: 0.0, pitch: 0.0, reach: 0.65, lean: 0.4, twist: 0.1 } },
   sweep:   { wind: { yaw: -2.2, pitch: 0.75, reach: 0.0, lean: 0.25, twist: -0.7, crouch: 0.35 }, end: { yaw: 2.0, pitch: 0.75, reach: 0.15, lean: 0.3, twist: 0.7, crouch: 0.35 } },
+  grab:    { wind: { yaw: -0.6, pitch: -0.3, reach: -0.2, lean: 0.1, twist: -0.5, crouch: 0.15 }, end: { yaw: 0.3, pitch: -0.1, reach: 0.5, lean: 0.45, twist: 0.3, crouch: 0.1 } },
   stab:    { wind: { yaw: 0.0, pitch: -1.2, reach: 0.0, lean: 0.0, twist: 0 }, end: { yaw: 0.0, pitch: 0.95, reach: 0.4, lean: 0.45, twist: 0 } },
 };
 
-const BOSS_ANIM = { slashA: 'slashR', slashB: 'slashL', slashC: 'overhead', lunge: 'slashR', rising: 'rising', overhead: 'overhead', quick: 'slashL', thrust: 'thrust', sweep: 'sweep' };
+const BOSS_ANIM = { slashA: 'slashR', slashB: 'slashL', slashC: 'overhead', lunge: 'slashR', rising: 'rising', overhead: 'overhead', quick: 'slashL', thrust: 'thrust', sweep: 'sweep', delayed: 'overhead', grab: 'grab' };
 const PLAYER_ANIM = ['slashR', 'slashL', 'overhead'];
 
 function mat(color, extra = {}) {
@@ -126,8 +127,14 @@ const easeOut = (k) => 1 - (1 - k) * (1 - k);
 const easeIn = (k) => k * k;
 
 // Pose for an attack given frame counters.
-function swingPose(anim, t, startup, active, recovery) {
+function swingPose(anim, t, startup, active, recovery, hold = null) {
   const P = POSES[anim];
+  if (hold && t < startup) {
+    // delayed attack: rise quickly, freeze with the blade raised, then strike
+    if (t < hold[0]) return mix(POSES.rest, P.wind, easeOut(t / hold[0]));
+    if (t < hold[1]) { const q = Math.sin((t - hold[0]) * 0.25) * 0.04; return { ...P.wind, pitch: P.wind.pitch - 0.15 + q, lean: -0.25 }; }
+    return mix({ ...P.wind, pitch: P.wind.pitch - 0.15, lean: -0.25 }, P.wind, (t - hold[1]) / (startup - hold[1]));
+  }
   if (t < startup) return mix(POSES.rest, P.wind, easeOut(clamp(t / startup, 0, 1)));
   if (t < startup + active) return mix(P.wind, P.end, easeIn(clamp((t - startup + 1) / active, 0, 1)));
   return mix(P.end, POSES.rest, easeOut(clamp((t - startup - active) / recovery, 0, 1)));
@@ -191,6 +198,13 @@ export function posePlayer(fig, p, alphaPos) {
     case 'land':
       pose = { ...POSES.rest, crouch: 0.2 };
       break;
+    case 'grabbed': {
+      const k = p.t / Math.max(1, p.stun);
+      pose = k < 0.5 ? { ...POSES.rest, lean: -0.6, pitch: -1.4, yaw: 1.0 } : { ...POSES.rest, lean: 0.6, crouch: 0.5, pitch: 0.8 };
+      extra.bodyPitch = k < 0.5 ? -0.3 : 0.4;
+      extra.legs = [0.6, -0.6];
+      break;
+    }
     case 'dead':
       pose = { ...POSES.rest, lean: 0.4, crouch: 0.6, pitch: 1.0 };
       extra.bodyPitch = 0.3;
@@ -209,7 +223,7 @@ export function poseBoss(fig, b) {
   switch (b.state) {
     case 'attack': {
       const m = b.cfg.moves[b.moveName];
-      pose = swingPose(BOSS_ANIM[b.moveName] || 'slashR', b.t, m.startup, m.active, m.recovery);
+      pose = swingPose(BOSS_ANIM[b.moveName] || 'slashR', b.t, m.startup, m.active, m.recovery, m.hold);
       trail = b.t >= m.startup - 1 && b.t < m.startup + m.active + 3;
       // telegraph: blade glints during the last part of startup
       if (b.t < m.startup) glow = clamp((b.t - (m.startup - 10)) / 10, 0, 1);
@@ -218,6 +232,11 @@ export function poseBoss(fig, b) {
     case 'block':
       pose = POSES.guard;
       break;
+    case 'throw': {
+      const k = b.t / Math.max(1, b.stun);
+      pose = k < 0.5 ? { ...POSES.grab.end, twist: 0.3 + k } : mix({ ...POSES.grab.end, twist: 0.8 }, POSES.rest, (k - 0.5) * 2);
+      break;
+    }
     case 'hitstun':
       pose = { ...POSES.rest, lean: -0.3, pitch: -1.1, yaw: 0.8 };
       break;

@@ -1,19 +1,48 @@
-// Simulation-side world collision: circle bodies vs. arena boundary and pillars.
-// Pure data, shared by the renderer (camera occlusion) and the simulation.
+// Simulation-side world collision: circle bodies vs. the dojo's walkable rectangles and round
+// obstacles (pillars, garden rocks). Pure data, shared by the renderer (camera) and the simulation.
+// Phase 2 sets sim.wallBroken, which opens the veranda + garden.
 import { config } from '../config.js';
 
-export function pillarList() {
-  return config.arena.pillars.map(([x, z]) => ({ x, z, r: config.arena.pillarRadius }));
+export function pillarList(wallBroken = false) {
+  const A = config.arena;
+  const list = A.pillars.map(([x, z]) => ({ x, z, r: A.pillarRadius }));
+  if (wallBroken) for (const [x, z, r] of A.gardenRocks) list.push({ x, z, r });
+  return list;
 }
 
-export function collideWorld(body, radius) {
-  const R = config.arena.radius - radius;
-  const d = Math.hypot(body.pos.x, body.pos.z);
-  if (d > R) { body.pos.x *= R / d; body.pos.z *= R / d; }
-  for (const pl of pillarList()) {
-    const dx = body.pos.x - pl.x, dz = body.pos.z - pl.z;
+export function regions(wallBroken = false) {
+  const A = config.arena;
+  return wallBroken ? [A.room, A.veranda, A.garden] : [A.room];
+}
+
+function inRect(x, z, r, pad) {
+  return x >= r[0] + pad && x <= r[2] - pad && z >= r[1] + pad && z <= r[3] - pad;
+}
+
+// Is a point at least `pad` away from walls and obstacles?
+export function pointFree(x, z, pad, wallBroken = false) {
+  if (!regions(wallBroken).some((r) => inRect(x, z, r, pad))) return false;
+  for (const pl of pillarList(wallBroken)) if (Math.hypot(x - pl.x, z - pl.z) < pl.r + pad) return false;
+  return true;
+}
+
+export function collideWorld(body, radius, wallBroken = false) {
+  const p = body.pos;
+  const rs = regions(wallBroken);
+  if (!rs.some((r) => inRect(p.x, p.z, r, radius))) {
+    let best = null, bd = Infinity;
+    for (const r of rs) {
+      const x = Math.min(Math.max(p.x, r[0] + radius), r[2] - radius);
+      const z = Math.min(Math.max(p.z, r[1] + radius), r[3] - radius);
+      const d = (x - p.x) ** 2 + (z - p.z) ** 2;
+      if (d < bd) { bd = d; best = [x, z]; }
+    }
+    p.x = best[0]; p.z = best[1];
+  }
+  for (const pl of pillarList(wallBroken)) {
+    const dx = p.x - pl.x, dz = p.z - pl.z;
     const dd = Math.hypot(dx, dz), min = pl.r + radius;
-    if (dd < min && dd > 1e-6) { body.pos.x = pl.x + (dx / dd) * min; body.pos.z = pl.z + (dz / dd) * min; }
+    if (dd < min && dd > 1e-6) { p.x = pl.x + (dx / dd) * min; p.z = pl.z + (dz / dd) * min; }
   }
 }
 
@@ -27,21 +56,13 @@ export function separate(a, ra, b, rb, shareA = 0.5) {
   b.pos.x -= nx * push * (1 - shareA); b.pos.z -= nz * push * (1 - shareA);
 }
 
-// Ray (origin o, unit dir d, length len) against vertical pillar cylinders. Returns hit distance or len.
-export function raycastPillars(o, d, len, pad = 0.25) {
-  let best = len;
-  const h = Math.hypot(d.x, d.z);
-  if (h < 1e-6) return best;
-  for (const pl of pillarList()) {
-    const r = pl.r + pad;
-    const fx = o.x - pl.x, fz = o.z - pl.z;
-    const a = d.x * d.x + d.z * d.z;
-    const b = 2 * (fx * d.x + fz * d.z);
-    const c = fx * fx + fz * fz - r * r;
-    const disc = b * b - 4 * a * c;
-    if (disc < 0) continue;
-    const t = (-b - Math.sqrt(disc)) / (2 * a);
-    if (t > 0 && t < best) best = t;
+// March a ray from o along unit (dx,dz) and return how far it can go before hitting a wall/pillar.
+export function rayFree(o, d, len, pad, wallBroken = false) {
+  const step = 0.08;
+  let t = 0;
+  while (t + step <= len) {
+    if (!pointFree(o.x + d.x * (t + step), o.z + d.z * (t + step), pad, wallBroken)) return t;
+    t += step;
   }
-  return best;
+  return len;
 }

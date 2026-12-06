@@ -7,8 +7,9 @@ import { createPlayer, updatePlayer } from '../combat/player.js';
 import { createBoss, updateBoss, startString } from '../ai/boss.js';
 import { resolveBossAttack, resolvePlayerAttack, performDeathblow, performJumpKick } from '../combat/hits.js';
 import { collideWorld, separate } from '../world/collision.js';
+import { difficultyMods } from '../combat/difficulty.js';
 
-export function createSim({ seed = 1234, bossAI = true, player = [0, -4], boss = [0, 3], opponent = 'boss' } = {}) {
+export function createSim({ seed = 1234, bossAI = true, player = [0, -4], boss = [0, 3], opponent = 'boss', difficulty = 'normal' } = {}) {
   const sim = {
     frame: 0, // every step
     activeFrame: 0, // steps not frozen by hit-stop (all combat timers use this)
@@ -16,9 +17,12 @@ export function createSim({ seed = 1234, bossAI = true, player = [0, -4], boss =
     rng: createRng(seed),
     buffer: createInputBuffer(),
     bossAI,
+    difficulty,
+    mods: difficultyMods(difficulty),
+    wallBroken: false,
     events: [],
     player: createPlayer(player[0], player[1]),
-    boss: createBoss(boss[0], boss[1], opponent),
+    boss: createBoss(boss[0], boss[1], opponent, difficulty),
     onDeathblow: performDeathblow,
     onJumpKick: performJumpKick,
   };
@@ -46,8 +50,8 @@ export function stepSim(sim, input) {
 
   const shareP = b.state === 'attack' ? 0.85 : 0.6;
   if (p.pos.y < 1.2) separate(p, config.player.radius, b, b.cfg.radius, shareP);
-  collideWorld(p, config.player.radius);
-  collideWorld(b, b.cfg.radius);
+  collideWorld(p, config.player.radius, sim.wallBroken);
+  collideWorld(b, b.cfg.radius, sim.wallBroken);
   return drain(sim);
 }
 
@@ -67,7 +71,7 @@ export function hashSim(sim) {
   const p = sim.player, b = sim.boss;
   const nums = [sim.frame, sim.activeFrame, sim.hitstop, sim.rng.state,
     p.pos.x, p.pos.y, p.pos.z, p.yaw, p.t, p.stats.vitality, p.stats.posture, p.guardT, p.combo,
-    b.pos.x, b.pos.z, b.yaw, b.t, b.stats.vitality, b.stats.posture, b.deathblows, b.turtle];
+    b.pos.x, b.pos.z, b.yaw, b.t, b.stats.vitality, b.stats.posture, b.deathblows, b.turtle, sim.wallBroken ? 1 : 0];
   const str = nums.map((n) => (typeof n === 'number' ? n.toFixed(6) : String(n))).join(',') + p.state + b.state + (b.moveName || '');
   let h = 2166136261;
   for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }

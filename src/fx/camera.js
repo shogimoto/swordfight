@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { config } from '../config.js';
 import { clamp, lerp, wrapAngle, turnToward } from '../core/math.js';
-import { raycastPillars } from '../world/collision.js';
+import { rayFree } from '../world/collision.js';
 
 export function createCameraRig(camera) {
   const rig = { yaw: 0, pitch: 0.22, dist: config.camera.distance, shake: 0, target: new THREE.Vector3(), pos: new THREE.Vector3() };
@@ -11,7 +11,7 @@ export function createCameraRig(camera) {
 
   rig.addShake = (s) => { rig.shake = Math.min(0.6, rig.shake + s); };
 
-  rig.update = (dt, look, playerPos, bossPos, lockOn) => {
+  rig.update = (dt, look, playerPos, bossPos, lockOn, wallBroken = false) => {
     const C = config.camera;
     if (lockOn) {
       const want = Math.atan2(bossPos.x - playerPos.x, bossPos.z - playerPos.z);
@@ -39,14 +39,15 @@ export function createCameraRig(camera) {
     // direction from target back to camera
     const back = { x: -fx * cp, y: sp, z: -fz * cp };
     const origin = { x: rig.target.x, z: rig.target.z };
-    let want = dist;
-    const hit = raycastPillars(origin, { x: back.x, z: back.z }, dist * Math.hypot(back.x, back.z)) / Math.max(1e-4, Math.hypot(back.x, back.z));
-    want = Math.min(want, hit);
-    // stay inside the arena radius
-    want = Math.max(1.2, want);
+    // pull in before walls / pillars (march along the horizontal part of the view ray)
+    const hl = Math.max(1e-4, Math.hypot(back.x, back.z));
+    const free = rayFree(origin, { x: back.x / hl, z: back.z / hl }, dist * hl, 0.3, wallBroken) / hl;
+    const want = Math.max(0.9, Math.min(dist, free));
     rig.dist = want < rig.dist ? want : lerp(rig.dist, want, 1 - Math.exp(-3 * dt));
     rig.pos.set(rig.target.x + back.x * rig.dist, rig.target.y + back.y * rig.dist + (height - 1.45) * 0.4, rig.target.z + back.z * rig.dist);
     if (rig.pos.y < 0.3) rig.pos.y = 0.3;
+    const R = config.arena.room;
+    if (rig.pos.x > R[0] && rig.pos.x < R[2] && rig.pos.z > R[1] && rig.pos.z < R[3]) rig.pos.y = Math.min(rig.pos.y, config.arena.ceiling - 0.35);
 
     camera.position.copy(rig.pos);
     camera.lookAt(rig.target);

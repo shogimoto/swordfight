@@ -14,7 +14,7 @@ export function createSparks(scene) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const mat = new THREE.PointsMaterial({ size: 0.07, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  const mat = new THREE.PointsMaterial({ size: 0.08, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   const points = new THREE.Points(geo, mat);
   points.frustumCulled = false;
   scene.add(points);
@@ -43,6 +43,7 @@ export function createSparks(scene) {
       else if (kind === 'block') { emit(at, 22, { speed: 5, color: [1, 0.55, 0.2], life: 0.35 }); flash = Math.max(flash, 0.35); light.color.set(0xffa050); light.position.set(at.x, at.y, at.z); }
       else if (kind === 'hit') emit(at, 30, { speed: 4, color: [0.55, 0.03, 0.03], up: 1, g: 12, life: 0.6, dragK: 1.5 });
       else if (kind === 'death') { emit(at, 120, { speed: 6, color: [0.7, 0.02, 0.02], up: 2.5, g: 10, life: 1.1, dragK: 1.2 }); }
+      else if (kind === 'paper') emit(at, 40, { speed: 2.5, color: [0.85, 0.82, 0.72], up: 0.8, g: 2.5, life: 1.4, dragK: 2.5 });
       else if (kind === 'dust') emit(at, 16, { speed: 2, color: [0.25, 0.23, 0.2], up: 0.6, g: 1, life: 0.6, dragK: 3 });
     },
     update(dt) {
