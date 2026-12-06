@@ -15,6 +15,7 @@ import { whenFighterReady } from './fx/fighterMesh.js';
 import { createPadMenu } from './ui/padMenu.js';
 import { createTrail } from './fx/trail.js';
 import { createSparks } from './fx/sparks.js';
+import { createBlood } from './fx/blood.js';
 import { createCameraRig } from './fx/camera.js';
 import { createHud } from './fx/hud.js';
 import { initAudio, sfx, music } from './fx/audio.js';
@@ -47,6 +48,8 @@ const playerFig = createFigure({ robe: 0x5d6b70, trim: 0x2c2a26, scarf: 0xd8cdb4
 scene.add(playerFig.root);
 const playerTrail = createTrail(scene, 0xcfe3ff);
 const sparks = createSparks(scene);
+const blood = createBlood(scene);
+const slashDir = new THREE.Vector3(), lastTip = new THREE.Vector3(); // player blade-tip motion, for blood direction
 const rig = createCameraRig(camera);
 const hud = createHud(document.getElementById('hud'));
 const devices = createDevices(canvas);
@@ -69,6 +72,7 @@ window.__dojo.game = state;
 window.__dojo.rig = rig;
 window.__dojo.playerFig = playerFig;
 window.__dojo.devices = devices;
+window.__dojo.enemyViews = () => enemyViews;
 
 function buildEnemyViews(sim) {
   for (const v of enemyViews) { scene.remove(v.fig.root); v.trail.dispose(); }
@@ -80,6 +84,7 @@ function buildEnemyViews(sim) {
 }
 
 function newGame(mode = state.mode, { fromStart = false } = {}) {
+  blood.clear();
   if (!['level', 'boss', 'trainee'].includes(mode)) mode = 'level';
   if (mode !== state.mode || fromStart) state.checkpoint = null;
   state.mode = mode;
@@ -113,6 +118,16 @@ whenFighterReady(() => renderer.compile(scene, camera));
 
 // ---- events -> fx/audio ----------------------------------------------------
 const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
+function sprayKill(e) {
+  const v = enemyViews[e.id];
+  if (!v || e.who === 'player') return;
+  const p = state.sim.player;
+  // the finishing thrust goes forward through the body; blood exits out the far side, a little up
+  tmpDir.set(Math.sin(p.yaw), 0.35, Math.cos(p.yaw));
+  blood.spray(e.at, tmpDir, v.e.pos.y, config.fx.blood.deathblowMult);
+  v.flashT = config.fx.enemyFlash.duration;
+}
+const tmpDir = new THREE.Vector3();
 function handleEvent(e) {
   const sim = state.sim;
   state.counts[e.type] = (state.counts[e.type] || 0) + 1;
@@ -121,8 +136,13 @@ function handleEvent(e) {
     case 'perfectDeflect': devices.rumble(0.35, 70); sfx.perfect(); sparks.burst('perfect', e.at); screenFx.flash(0.35, '#fff6e0'); break;
     case 'block': case 'bossBlock': if (e.type === 'block') devices.rumble(0.2, 60); sfx.block(); sparks.burst('block', e.at); break;
     case 'bossDeflect': sfx.perfect(); sparks.burst('perfect', e.at); break;
-    case 'playerHit': devices.rumble(0.8, 160); sfx.hit(); sparks.burst('hit', e.at); screenFx.hurt(0.7); break;
-    case 'bossHit': sfx.hit(); sparks.burst('hit', e.at); break;
+    case 'playerHit': devices.rumble(0.8, 160); sfx.hit(); sparks.burst('hit', e.at); screenFx.hitPulse(e.perilous ? 1.2 : 1); break;
+    case 'bossHit': {
+      sfx.hit(); sparks.burst('hit', e.at);
+      const v = enemyViews[e.id];
+      if (v) { v.flashT = config.fx.enemyFlash.duration; blood.spray(e.at, slashDir, v.e.pos.y); }
+      break;
+    }
     case 'grabbed': devices.rumble(1, 300); sfx.grab(); sparks.burst('hit', e.at); screenFx.hurt(1); hud.showBanner('Grabbed — dodge the 危 grab', 1300, 'red'); break;
     case 'swing': sfx.swing(e.combo === 2); break;
     case 'bossMove':
@@ -130,8 +150,8 @@ function handleEvent(e) {
       else setTimeout(() => sfx.swing(e.move === 'overhead' || e.move === 'slashC'), Math.max(0, (e.startup - 6) * 16.7));
       break;
     case 'postureBreak': devices.rumble(e.who === 'player' ? 0.9 : 0.5, 220); sfx.postureBreak(); sparks.burst('perfect', e.at); screenFx.shockwave(e.at, e.who === 'boss' ? 0xffc070 : 0xff5040); if (e.who === 'player') hud.showBanner('Posture broken', 900, 'red'); break;
-    case 'deathblow': devices.rumble(0.9, 260); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.6, '#ff2a10'); screenFx.shockwave(e.at, 0xff3020); if (e.kind === 'boss' || e.kind === 'trainee' || e.kind === 'brute') hud.showBanner('Deathblow', 1600, 'red big'); break;
-    case 'stealthKill': devices.rumble(0.7, 200); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.45, '#ff2a10'); hud.showBanner(e.aerial ? 'Plunging deathblow' : 'Stealth deathblow', 1300, 'red'); break;
+    case 'deathblow': devices.rumble(0.9, 260); sprayKill(e); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.6, '#ff2a10'); screenFx.shockwave(e.at, 0xff3020); if (e.kind === 'boss' || e.kind === 'trainee' || e.kind === 'brute') hud.showBanner('Deathblow', 1600, 'red big'); break;
+    case 'stealthKill': devices.rumble(0.7, 200); sprayKill(e); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.45, '#ff2a10'); hud.showBanner(e.aerial ? 'Plunging deathblow' : 'Stealth deathblow', 1300, 'red'); break;
     case 'mikiri': sfx.mikiri(); sparks.burst('dust', e.at); hud.showBanner('Mikiri counter', 900); break;
     case 'jumpKick': sfx.kick(); sparks.burst('dust', e.at); break;
     case 'sweepDodged': sparks.burst('dust', { ...e.at, y: e.at.y - 1.2 }); break;
@@ -179,6 +199,8 @@ const loop = createLoop({
     const calm = sim.mode === 'level' && !sim.enemies.some((e) => e.awareness === 'alerted' && e.state !== 'dead' && e.state !== 'dormant');
     const pp = posePlayer(playerFig, p, { calm: calm && !p.lockOn, dt });
     bladeWorld(playerFig, tmpA, tmpB); playerTrail.push(tmpA, tmpB, pp.trail);
+    if (p.state === 'attack') slashDir.subVectors(tmpB, lastTip); // tip velocity this frame = slash direction
+    lastTip.copy(tmpB);
     if (pp.trail) cutScreen(tmpB);
     for (const v of enemyViews) {
       const e = v.e;
@@ -188,10 +210,16 @@ const loop = createLoop({
       lerpBody(v.fig, e);
       const bp = poseBoss(v.fig, e, dt);
       v.fig.bladeMat.emissive.setRGB(bp.glow * 0.9, bp.glow * 0.75, bp.glow * 0.5);
+      if (v.fig.mesh) { // white hit flash (config.fx.enemyFlash)
+        v.flashT = Math.max(0, (v.flashT || 0) - Math.min(dt, 1 / 30));
+        const F = config.fx.enemyFlash, k = v.flashT > 0 ? F.intensity * (v.flashT / Math.max(0.01, F.duration)) : 0;
+        v.fig.mesh.material.emissive.setRGB(k, k, k);
+      }
       bladeWorld(v.fig, tmpA, tmpB); v.trail.push(tmpA, tmpB, bp.trail);
       if (bp.trail) cutScreen(tmpB);
     }
     sparks.update(dt);
+    blood.update(dt);
     dojo.update(dt, state.time, playerFig.root.position);
     outdoor.update(dt, state.time, playerFig.root.position);
     screenFx.update(dt, p.stats.vitality / p.stats.maxVitality);

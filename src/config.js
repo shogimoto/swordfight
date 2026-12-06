@@ -184,6 +184,12 @@ export const config = {
     gardenRocks: [[-9, 18, 1.3], [10, 20, 1.6], [4, 24, 1.0], [-3, 22.5, 0.7]],
   },
 
+  // Presentation only (seconds, not frames): never changes timing or the simulation.
+  fx: {
+    hitVignette: { intensity: 0.9, duration: 0.5, pulses: 2 }, // red screen edge when you are hit
+    enemyFlash: { intensity: 0.85, duration: 0.15 },          // enemy flashes white when your hit lands
+    blood: { amount: 26, speed: 5.5, spread: 0.45, gravity: 14, size: 0.035, life: 0.9, deathblowMult: 2.5, splatSeconds: 8 },
+  },
   render: {
     maxPixelRatio: 2,   // cap on device pixel ratio (sharpness vs. GPU cost)
     minPixelRatio: 1,   // adaptive resolution never drops below this

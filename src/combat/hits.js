@@ -182,7 +182,7 @@ function cleanHit(sim, p, b, a) {
   // Clean hit.
   const zero = addDamage(b.stats, a.damage);
   hitstop(sim, C.hitstop.hitBoss);
-  sim.events.push({ type: 'bossHit', at, shake: C.shake.hit * 0.4 });
+  sim.events.push({ type: 'bossHit', id: b.id, at, shake: C.shake.hit * 0.4 });
   if (bossPosture(sim, b, a.postureDmg)) return;
   if (zero) { breakBoss(sim, b); return; }
   const armored = b.state === 'attack' && B.armorWhileAttacking;

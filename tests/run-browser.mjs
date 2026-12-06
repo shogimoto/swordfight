@@ -196,6 +196,22 @@ const twClosed = await page.evaluate(() => !window.__dojo.game.tweakOpen);
 tw.open && tw.tag === 'INPUT' && twClosed ? ok(`gamepad: Y opens the tweak panel, D-pad edits a value (${tw.value}), B closes`) : fail('gamepad tweak', JSON.stringify({ before, focusTag, ...tw, twClosed }));
 await page.evaluate(() => { navigator.getGamepads = () => []; });
 
+// --- hit feedback: a clean hit flashes the enemy white and sprays blood (visual only) -------
+await page.goto(pathToFileURL(file).href + '?defaults&mode=trainee&autostart');
+await page.waitForFunction(() => window.__dojo && window.__dojo.game && window.__dojo.game.sim && window.__dojo.game.sim.frame > 5, null, { timeout: 15000 });
+await page.evaluate(() => {
+  const d = window.__dojo; d.game.sim.bossAI = false;
+  const p = d.game.sim.player, t = d.game.sim.enemies[0];
+  p.pos.x = p.prev.x = t.pos.x; p.pos.z = p.prev.z = t.pos.z - 1.6; p.yaw = 0;
+  window.__maxE = 0;
+  const tick = () => { const v = d.enemyViews()[0]; if (v && v.fig.mesh) window.__maxE = Math.max(window.__maxE, v.fig.mesh.material.emissive.r); requestAnimationFrame(tick); };
+  tick();
+});
+for (let i = 0; i < 20 && !(await page.evaluate(() => window.__dojo.game.counts.bossHit > 0)); i++) { await page.keyboard.press('KeyJ'); await page.waitForTimeout(150); }
+await page.waitForTimeout(300);
+const fb = await page.evaluate(() => ({ hits: window.__dojo.game.counts.bossHit || 0, flash: window.__maxE }));
+fb.hits > 0 && fb.flash > 0.3 ? ok(`hit feedback: enemy flashes white on a clean hit (peak ${fb.flash.toFixed(2)})`) : fail('hit flash', JSON.stringify(fb));
+
 // --- errors & network --------------------------------------------------------
 external.length === 0 ? ok('no external requests') : fail('no external requests', external.join(', '));
 const realErrors = errors.filter((e) => !/pointer ?lock/i.test(e));
