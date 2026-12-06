@@ -65,6 +65,7 @@ class Part:
         self.verts, self.faces, self.smooth, self.region, self.weights = [], [], [], [], []
 
 parts = {}
+FLIPPED = []
 def part(obj):
     if obj not in parts: parts[obj] = Part(obj)
     return parts[obj]
@@ -75,6 +76,22 @@ def add_bm(bm, region, weight_fn, obj='Body', smooth=True, keep=None):
     if keep:
         bmesh.ops.delete(bm, geom=[v for v in bm.verts if not keep(v.co)], context='VERTS')
     bm.verts.index_update()
+    # Winding check: every piece must face outward (glTF front faces are counter-clockwise, and
+    # three.js culls back faces, so an inward piece shows up as see-through). Face normals from the
+    # vertex order are compared with the direction from the piece's centre; inward pieces are flipped.
+    cen = sum((v.co for v in bm.verts), Vector()) / max(1, len(bm.verts))
+    out_score = 0.0
+    for fc in bm.faces:
+        n = Vector()
+        vs = [v.co for v in fc.verts]
+        for i in range(len(vs)):  # Newell normal (area-weighted)
+            a, b = vs[i], vs[(i + 1) % len(vs)]
+            n += Vector(((a.y - b.y) * (a.z + b.z), (a.z - b.z) * (a.x + b.x), (a.x - b.x) * (a.y + b.y)))
+        fcen = sum(vs, Vector()) / len(vs)
+        out_score += n.dot(fcen - cen)
+    if out_score < 0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces)
+        FLIPPED.append(f'{obj}/{region}@{sys._getframe(1).f_lineno}')
     base = len(P.verts)
     for v in bm.verts:
         P.verts.append(v.co.copy())
@@ -263,4 +280,5 @@ os.makedirs(os.path.dirname(OUT), exist_ok=True)
 bpy.ops.export_scene.gltf(filepath=OUT, export_format='GLB', export_animations=False, export_skins=True,
                           export_yup=True, export_normals=True, export_texcoords=True, export_materials='PLACEHOLDER',
                           export_vertex_color='NONE', export_def_bones=False)
+print('flipped to face outward:', FLIPPED or 'none')
 print('wrote', os.path.abspath(OUT), 'faces', tris, 'bytes', os.path.getsize(OUT))
