@@ -19,7 +19,7 @@ const POSES = {
   guard:   { yaw: 0.55, pitch: -0.95, reach: 0.05, lean: 0.05, twist: 0.25, crouch: 0.05 },
   // Low guard: blade angled forward and down across the body, to meet a spear point or a low cut.
   // The player's guard blends toward it by the height of the incoming weapon (see posePlayer).
-  guardLow:{ yaw: 0.6, pitch: 0.2, reach: 0.12, lean: 0.14, twist: 0.3, crouch: 0.22, wrist: 0.15 },
+  guardLow:{ yaw: 0.65, pitch: 0.5, reach: 0.15, lean: 0.18, twist: 0.3, crouch: 0.3, wrist: 0.2 },
   slashR:  { wind: { yaw: -2.0, pitch: -0.7, reach: -0.1, lean: -0.05, twist: -0.6 }, end: { yaw: 1.5, pitch: -0.05, reach: 0.15, lean: 0.18, twist: 0.6 } },
   slashL:  { wind: { yaw: 1.7, pitch: -0.9, reach: -0.1, lean: -0.05, twist: 0.6 }, end: { yaw: -1.6, pitch: 0.1, reach: 0.15, lean: 0.18, twist: -0.55 } },
   overhead:{ wind: { yaw: -0.15, pitch: -2.5, reach: -0.2, lean: -0.15, twist: 0.0 }, end: { yaw: 0.05, pitch: 0.75, reach: 0.25, lean: 0.35, twist: 0.0 } },
@@ -38,13 +38,25 @@ const SPEAR = {
   guard:  { yaw: 0.75, pitch: -0.45, reach: 0.05, lean: 0.02, twist: 0.35, crouch: 0.1, wristYaw: -0.9 },
   // out of combat: spear upright at her side, butt near the ground
   calm:   { yaw: -0.4, pitch: 1.15, reach: 0.0, lean: 0.0, twist: 0.0, crouch: 0, wrist: -2.68, wristYaw: 0 },
-  jab:    { wind: { yaw: 0.35, pitch: 0.18, reach: -0.3, lean: -0.05, twist: 0.6, crouch: 0.14 }, end: { yaw: 0.05, pitch: 0.08, reach: 0.5, lean: 0.35, twist: 0.05, crouch: 0.12 } },
+  jab:    { wind: { yaw: 0.35, pitch: 0.3, reach: -0.3, lean: -0.05, twist: 0.6, crouch: 0.16 }, end: { yaw: 0.05, pitch: 0.32, reach: 0.5, lean: 0.35, twist: 0.05, crouch: 0.16 } },
   thrust: { wind: { yaw: 0.45, pitch: 0.2, reach: -0.5, lean: -0.2, twist: 0.9, crouch: 0.3 }, end: { yaw: 0.0, pitch: 0.06, reach: 0.75, lean: 0.55, twist: -0.1, crouch: 0.22 } },
   swing:  { wind: { yaw: -1.9, pitch: 0.2, reach: -0.05, lean: 0.0, twist: -0.75, crouch: 0.1 }, end: { yaw: 1.7, pitch: 0.15, reach: 0.1, lean: 0.15, twist: 0.75, crouch: 0.1 } },
   sweep:  { wind: { yaw: -2.2, pitch: 0.75, reach: 0.0, lean: 0.25, twist: -0.85, crouch: 0.45 }, end: { yaw: 2.2, pitch: 0.75, reach: 0.15, lean: 0.3, twist: 0.85, crouch: 0.45 } },
   slam:   { wind: { yaw: 0.0, pitch: -1.7, reach: -0.25, lean: -0.2, twist: 0.1 }, end: { yaw: 0.0, pitch: 0.55, reach: 0.25, lean: 0.4, twist: 0.0, crouch: 0.15 } },
 };
 const SPEAR_ANIM = { jab: 'jab', jab2: 'jab', thrust: 'thrust', swing: 'swing', sweep: 'sweep', slam: 'slam' };
+// Where each swing ends up, for the player's guard: 0 = high (overhead, head height), 1 = low (legs).
+const ATTACK_LOW = {
+  spear: { jab: 1, thrust: 0.9, swing: 0.55, sweep: 1, slam: 0 },
+  sword: { slashR: 0.25, slashL: 0.25, overhead: 0, rising: 0.5, thrust: 0.6, sweep: 1, grab: 0.4, stab: 0.6 },
+};
+// How low the attack an enemy has just started will land (known from its first frame, so the
+// guard can drop before a quick low jab arrives). null when it is not attacking.
+export function attackLow(fig, b) {
+  if (b.state !== 'attack' || !b.moveName) return null;
+  if (fig.spear) return ATTACK_LOW.spear[SPEAR_ANIM[b.moveName]] ?? 0.5;
+  return ATTACK_LOW.sword[BOSS_ANIM[b.moveName] || 'slashR'] ?? 0.25;
+}
 
 const BOSS_ANIM = { slashA: 'slashR', slashB: 'slashL', slashC: 'overhead', lunge: 'slashR', rising: 'rising', overhead: 'overhead', quick: 'slashL', thrust: 'thrust', sweep: 'sweep', delayed: 'overhead', grab: 'grab' };
 const PLAYER_ANIM = ['slashR', 'slashL', 'overhead'];
@@ -225,7 +237,7 @@ function sheathe(fig, calm, dt, pose) {
 // guardLow: 0 = the incoming weapon is high (or none), 1 = it comes in low (spear thrust at hip
 // height); the guard pose eases toward that height so the blade meets the attack.
 export function posePlayer(fig, p, { calm = false, dt = 1 / 60, guardLow = 0 } = {}) {
-  fig.guardLow = (fig.guardLow || 0) + (guardLow - (fig.guardLow || 0)) * Math.min(1, dt * 14);
+  fig.guardLow = (fig.guardLow || 0) + (guardLow - (fig.guardLow || 0)) * Math.min(1, dt * 30); // ~1/30 s to settle
   const c = config.player;
   const walk = p.moveAmount > 0.05 && (p.state === 'free' || p.state === 'guard');
   if (walk) fig.walkPhase += 0.22 * p.moveAmount;

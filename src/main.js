@@ -10,7 +10,7 @@ import { buildDojo } from './world/dojo.js';
 import { buildOutdoor } from './world/outdoor.js';
 import { lockedTarget } from './combat/targets.js';
 import { createScreenFx } from './fx/screen.js';
-import { createFigure, posePlayer, poseBoss, bladeWorld } from './fx/characters.js';
+import { createFigure, posePlayer, poseBoss, bladeWorld, attackLow } from './fx/characters.js';
 import { whenFighterReady } from './fx/fighterMesh.js';
 import { createPadMenu } from './ui/padMenu.js';
 import { createTrail } from './fx/trail.js';
@@ -205,12 +205,21 @@ const loop = createLoop({
     state.time += dt;
     lerpBody(playerFig, p);
     const calm = sim.mode === 'level' && !sim.enemies.some((e) => e.awareness === 'alerted' && e.state !== 'dead' && e.state !== 'dormant');
+    // the nearest attacking enemy's move sets how low your guard sits (known from its first frame)
+    let threatD = 7, threatLow = null;
+    for (const v of enemyViews) {
+      const al = attackLow(v.fig, v.e);
+      if (al === null) continue;
+      const dd = Math.hypot(v.e.pos.x - p.pos.x, v.e.pos.z - p.pos.z);
+      if (dd < threatD) { threatD = dd; threatLow = al; }
+    }
+    if (threatLow !== null) threat.low = threatLow;
+    else if (p.state !== 'guard' && p.state !== 'blockstun' && p.state !== 'deflectstun') threat.low = 0;
     const pp = posePlayer(playerFig, p, { calm: calm && !p.lockOn, dt, guardLow: threat.low });
     bladeWorld(playerFig, tmpA, tmpB); playerTrail.push(tmpA, tmpB, pp.trail);
     if (p.state === 'attack') slashDir.subVectors(tmpB, lastTip); // tip velocity this frame = slash direction
     lastTip.copy(tmpB);
     if (pp.trail) cutScreen(tmpB);
-    let threatD = 7, threatH = null;
     for (const v of enemyViews) {
       const e = v.e;
       const near = Math.abs(e.pos.z - p.pos.z) < 70;
@@ -225,16 +234,8 @@ const loop = createLoop({
         v.fig.mesh.material.emissive.setRGB(k, k, k);
       }
       bladeWorld(v.fig, tmpA, tmpB); v.trail.push(tmpA, tmpB, bp.trail);
-      // the nearest attacking enemy's weapon height sets how low your guard sits (next frame)
-      if (e.state === 'attack') {
-        const dd = Math.hypot(e.pos.x - p.pos.x, e.pos.z - p.pos.z);
-        if (dd < threatD) { threatD = dd; threatH = tmpB.y - p.pos.y; }
-      }
       if (bp.trail) cutScreen(tmpB);
     }
-    // weapon tip at 1.0 m or lower -> full low guard; 1.6 m or higher -> the normal high guard
-    if (threatH !== null) threat.low = Math.min(1, Math.max(0, (1.6 - threatH) / 0.6));
-    else if (p.state !== 'guard' && p.state !== 'blockstun' && p.state !== 'deflectstun') threat.low = 0;
     sparks.update(dt);
     blood.update(dt);
     dojo.update(dt, state.time, playerFig.root.position);

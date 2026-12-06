@@ -281,8 +281,8 @@ const guardLow = async (mode, str, wait) => {
   await page.waitForFunction((w) => window.__dojo.game.sim.boss.t >= w || window.__dojo.game.sim.boss.state !== 'attack', wait, { timeout: 10000 }).catch(() => {});
   return page.evaluate(() => window.__dojo.threat.low);
 };
-const lowSpear = await guardLow('spear', 'pokes', 12), lowSword = await guardLow('boss', 'cleave', 28);
-lowSpear > 0.6 && lowSword < 0.3 ? ok(`guard height follows the attack (spear jab ${lowSpear.toFixed(2)}, overhead ${lowSword.toFixed(2)})`) : fail('guard height', JSON.stringify({ lowSpear, lowSword }));
+const lowSpear = await guardLow('spear', 'pokes', 2), lowSword = await guardLow('boss', 'cleave', 28);
+lowSpear > 0.6 && lowSword < 0.3 ? ok(`guard height follows the attack from its first frames (spear jab ${lowSpear.toFixed(2)}, overhead ${lowSword.toFixed(2)})`) : fail('guard height', JSON.stringify({ lowSpear, lowSword }));
 
 // --- errors & network --------------------------------------------------------
 external.length === 0 ? ok('no external requests') : fail('no external requests', external.join(', '));
