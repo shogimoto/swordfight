@@ -1,5 +1,8 @@
+/* Kanji + symbols subset (Noto Serif JP Bold, OFL) inlined so no glyph is missing offline.
+   unicode-range keeps it to these characters; everything else uses the fonts below. */
+@font-face { font-family: "Dojo Glyphs"; src: url("./assets/fonts/dojo-glyphs.woff2") format("woff2"); font-weight: 100 900; font-display: block; unicode-range: U+2192,U+2248,U+25C6,U+25D0,U+5263,U+5371,U+5834,U+5FC3,U+6B7B,U+9053; }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d12; color: #e8e2d4; font-family: "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d12; color: #e8e2d4; font-family: "Dojo Glyphs", "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif; }
 #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 #hud { position: fixed; inset: 0; pointer-events: none; }
 .bar { height: 7px; background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.18); }
@@ -26,7 +29,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d12; col
 #banner.show { opacity: 1; }
 #banner.red { color: #ff4a3a; }
 #banner.big { font-size: 46px; }
-#frames { position: absolute; right: 12px; bottom: 12px; margin: 0; font: 12px/1.45 ui-monospace, Menlo, monospace; background: rgba(0,0,0,.6); padding: 8px 10px; color: #cfe; display: none; white-space: pre; }
+#frames { position: absolute; right: 12px; bottom: 12px; margin: 0; font: 12px/1.45 "Dojo Glyphs", ui-monospace, Menlo, monospace; background: rgba(0,0,0,.6); padding: 8px 10px; color: #cfe; display: none; white-space: pre; }
 #overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(5,6,10,.72); cursor: pointer; }
 #overlay.hidden { display: none; }
 #overlay .card { max-width: 640px; padding: 28px 34px; border: 1px solid rgba(255,230,190,.2); background: rgba(14,14,18,.85); }
@@ -38,7 +41,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d12; col
 #overlay .small { font-size: 13px; opacity: .8; }
 #help { position: fixed; left: 50%; transform: translateX(-50%); bottom: 54px; font-size: 13px; background: rgba(0,0,0,.5); padding: 6px 12px; text-align: center; pointer-events: none; }
 #help.hidden { display: none; }
-#tweak { position: fixed; top: 0; right: 0; bottom: 0; width: 360px; overflow: auto; background: rgba(12,12,16,.94); font: 12px ui-monospace, Menlo, monospace; transform: translateX(100%); transition: transform .15s; border-left: 1px solid #333; z-index: 5; }
+#tweak { position: fixed; top: 0; right: 0; bottom: 0; width: 360px; overflow: auto; background: rgba(12,12,16,.94); font: 12px "Dojo Glyphs", ui-monospace, Menlo, monospace; transform: translateX(100%); transition: transform .15s; border-left: 1px solid #333; z-index: 5; }
 #tweak.open { transform: none; }
 #tweak .tw-head { position: sticky; top: 0; background: #16161c; padding: 8px; border-bottom: 1px solid #333; }
 #tweak .tw-note { display: block; opacity: .6; margin-top: 4px; }
@@ -54,7 +57,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d12; col
 #overlay .opps button.sel { border-color: #ff7d5e; box-shadow: 0 0 0 1px #ff7d5e inset; }
 #overlay .opps b { display: block; font-size: 16px; margin-bottom: 3px; }
 #overlay .opps span { font-size: 13px; opacity: .75; }
-#tweak-btn { position: fixed; top: 10px; right: 10px; z-index: 6; font: 13px ui-monospace, Menlo, monospace; background: rgba(20,20,26,.8); color: #e8e2d4; border: 1px solid #555; padding: 4px 8px; cursor: pointer; }
+#tweak-btn svg { width: 13px; height: 13px; vertical-align: -2px; margin-right: 4px; fill: currentColor; }
+#tweak-btn { position: fixed; top: 10px; right: 10px; z-index: 6; font: 13px "Dojo Glyphs", ui-monospace, Menlo, monospace; background: rgba(20,20,26,.8); color: #e8e2d4; border: 1px solid #555; padding: 4px 8px; cursor: pointer; }
 #tweak .tw-info { margin-top: 6px; min-height: 44px; color: #f0e2c0; font-size: 12px; line-height: 1.4; white-space: normal; }
 #tweak.open ~ #tweak-btn { right: 370px; }
 #screenfx { position: fixed; inset: 0; pointer-events: none; }
@@ -67,7 +71,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d12; col
 #overlay .easy span { opacity: .7; font-size: 13px; }
 #hud.no-boss #boss-hud, #hud.no-boss .posture.boss { display: none; }
 #enemy-marks .emark { position: absolute; left: 0; top: 0; display: none; text-align: center; }
-.emark .aw { width: 26px; height: 26px; margin: 0 auto 3px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: bold 17px Georgia, serif; }
+.emark .aw { width: 26px; height: 26px; margin: 0 auto 3px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: bold 17px "Dojo Glyphs", Georgia, serif; }
 .emark .aw.off { visibility: hidden; }
 .emark .aw.sus { color: #ffd34a; border: 2px solid rgba(255,211,74,.35); background: conic-gradient(rgba(255,200,40,.55) calc(var(--fill) * 360deg), rgba(0,0,0,.35) 0); text-shadow: 0 0 4px #000; }
 .emark .aw.alert { color: #fff; background: #d8261a; box-shadow: 0 0 12px #ff3020; animation: pop .25s ease-out; }

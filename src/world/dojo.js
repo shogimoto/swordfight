@@ -155,7 +155,11 @@ export function buildDojo(scene) {
   const door = box(dw * 2, 2.7, 0.12, new THREE.MeshStandardMaterial({ map: shojiTex, color: 0xb8a88a, roughness: 0.9 }), cx, 1.35, z0 - 0.15, scene);
   let doorTarget = 0, doorX = 0;
   // scroll on the front wall
-  const scroll = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 2.2), decal(new THREE.MeshStandardMaterial({ map: canvasTex(64, 160, (g, w, h) => { g.fillStyle = '#e8dcc0'; g.fillRect(0, 0, w, h); g.fillStyle = '#1a1410'; g.font = 'bold 40px serif'; g.textAlign = 'center'; g.fillText('心', w / 2, 60); g.fillText('剣', w / 2, 120); }) })));
+  // hanging scroll 心剣: drawn with the inlined glyph font, redrawn once that font has loaded
+  const drawScroll = (g, w, h) => { g.fillStyle = '#e8dcc0'; g.fillRect(0, 0, w, h); g.fillStyle = '#1a1410'; g.font = 'bold 40px "Dojo Glyphs", serif'; g.textAlign = 'center'; g.fillText('心', w / 2, 60); g.fillText('剣', w / 2, 120); };
+  const scrollTex = canvasTex(64, 160, drawScroll);
+  if (document.fonts) document.fonts.load('bold 40px "Dojo Glyphs"', '心剣').then(() => { drawScroll(scrollTex.image.getContext('2d'), 64, 160); scrollTex.needsUpdate = true; }).catch(() => {});
+  const scroll = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 2.2), decal(new THREE.MeshStandardMaterial({ map: scrollTex })));
   scroll.position.set(cx + 4, 2.2, z0 + 0.02);
   scene.add(scroll);
 

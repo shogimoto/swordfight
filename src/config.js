@@ -3,7 +3,7 @@
 //  1 frame = 16.7 ms.  6 frames = 100 ms.  30 frames = 0.5 s.  60 frames = 1 s.
 //  Speeds are metres per second, angles are degrees.
 //
-//  In the running game press Tab or F2 (or `) to open the tweak panel, or click the ⚙ button: changes
+//  In the running game press Tab or F2 (or `) to open the tweak panel, or click the Tweak button: changes
 //  apply instantly and "Copy JSON" gives you the edited values to paste back here.
 // ============================================================================
 

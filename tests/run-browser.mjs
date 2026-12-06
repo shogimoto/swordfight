@@ -114,6 +114,18 @@ const lv = await page.evaluate(() => ({ enemies: window.__dojo.game.sim.enemies.
 lv.enemies >= 4 && lv.frame > 20 ? ok(`level mode runs (${lv.enemies} enemies)`) : fail('level mode runs', JSON.stringify(lv));
 await page.screenshot({ path: resolve(outDir, 'level.png') });
 
+// --- inlined glyph font (kanji like 死 / 危 must not depend on system fonts) ----------
+const glyphFont = await page.evaluate(async () => {
+  await document.fonts.load('bold 40px "Dojo Glyphs"', '死危剣心道場◆');
+  const faces = [...document.fonts].filter((f) => f.family.replace(/"/g, '') === 'Dojo Glyphs');
+  // measure 死 with the glyph font vs. a font that surely lacks it: different widths = real glyph
+  const c = document.createElement('canvas').getContext('2d');
+  c.font = 'bold 40px "Dojo Glyphs", monospace'; const a = c.measureText('死危').width;
+  c.font = 'bold 40px monospace'; const b = c.measureText('死危').width;
+  return { faces: faces.map((f) => f.status), a, b };
+});
+glyphFont.faces.includes('loaded') && glyphFont.a !== glyphFont.b ? ok('inlined glyph font loads and draws 死 / 危') : fail('glyph font', JSON.stringify(glyphFont));
+
 // --- errors & network --------------------------------------------------------
 external.length === 0 ? ok('no external requests') : fail('no external requests', external.join(', '));
 const realErrors = errors.filter((e) => !/pointer ?lock/i.test(e));
