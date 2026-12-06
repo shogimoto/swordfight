@@ -124,6 +124,25 @@ export const config = {
     },
   },
 
+  // Healing flasks: R / D-pad up. Refilled when you rest at a shrine.
+  flask: {
+    charges: 3,       // flasks you carry
+    heal: 45,         // health restored by one flask
+    frames: 46,       // drinking animation (you walk slowly and can't guard meanwhile)
+    healAt: 26,       // frame of the animation at which the health comes back (a hit before it wastes the flask)
+    moveMult: 0.35,   // walking speed while drinking, as a fraction of normal
+  },
+
+  // Campaign progress: points from bosses and mini-bosses, spent at a shrine on combat arts.
+  progress: {
+    bossPoints: 2,
+    minibossPoints: 1,
+    whirlCost: 1,
+    cleaveCost: 2,
+    restRadius: 2.4,   // how close to a shrine you must be to rest (F / Y)
+    restSafeRange: 14, // you can't rest while an alerted enemy is this close
+  },
+
   // Shuriken: throw with E / X (Square). Limited stars; pick stuck ones up again, the shrine refills them.
   shuriken: {
     ammo: 12,         // stars you carry (and the refill amount)
@@ -144,7 +163,7 @@ export const config = {
   },
 
   boss: {
-    name: 'Kuroba Sōen · Master of the Moonlit Hall',
+    name: 'Kuroba Sōen · Meister der Mondlichthalle',
     radius: 0.5,
     maxVitality: 220,
     maxPosture: 140,
@@ -265,7 +284,7 @@ export const config = {
 //  outright (few mix-ups). Pick him on the start screen.
 // ----------------------------------------------------------------------------
 const traineeOverrides = {
-  name: 'Hayato · Dojo Senior (training partner)',
+  name: 'Hayato · älterer Schüler (Trainingspartner)',
   maxVitality: 140,
   maxPosture: 90,
   walkSpeed: 2.0,
@@ -345,7 +364,7 @@ config.boss2 = buildPhase2(config.boss);
 //  Milestone 3 enemies. Same duel AI as the boss, different numbers.
 // ----------------------------------------------------------------------------
 const guardOverrides = {
-  name: 'Compound guard',
+  name: 'Wache',
   maxVitality: 60,
   maxPosture: 55,
   walkSpeed: 2.2,
@@ -374,7 +393,7 @@ config.guard = { ...deepMerge(JSON.parse(JSON.stringify(config.boss)), guardOver
 
 // The tougher courtyard enemy: heavy, slow, two deathblows. A stealth deathblow takes one.
 const bruteOverrides = {
-  name: 'Ōkuma · Courtyard Warden',
+  name: 'Ōkuma · Hofwächter',
   radius: 0.65,
   maxVitality: 160,
   maxPosture: 120,
@@ -406,7 +425,7 @@ config.brute = { ...deepMerge(JSON.parse(JSON.stringify(config.boss)), bruteOver
 // many thrusts (the mikiri test), wide low sweeps to jump. She keeps her distance: closeRange is
 // large, so she backs off while circling when you crowd her. Two deathblows.
 const spearOverrides = {
-  name: 'Shirane Aoi · Spear of the Inner Court',
+  name: 'Shirane Aoi · Speer des Innenhofs',
   radius: 0.48,
   maxVitality: 170,
   maxPosture: 110,
@@ -448,7 +467,7 @@ config.spear = { ...deepMerge(JSON.parse(JSON.stringify(config.boss)), spearOver
 // him. Arrows fly straight at where you were when he let go: step aside, put a wall between you,
 // or deflect them (a well-timed deflect knocks the arrow away). One deathblow.
 const archerOverrides = {
-  name: 'Watchtower archer',
+  name: 'Bogenschütze auf dem Wachturm',
   maxVitality: 50,
   maxPosture: 45,
   walkSpeed: 1.8,
@@ -494,7 +513,7 @@ config.archer = { ...deepMerge(JSON.parse(JSON.stringify(config.guard)), archerO
 // but each block still costs him posture, and he turns slowly. Flank him (dodge round his shield
 // side), break his posture, or catch him from behind. Answers a run of blocked hits with a bash.
 const shieldOverrides = {
-  name: 'Shield-bearer',
+  name: 'Schildträger',
   radius: 0.55,
   maxVitality: 80,
   maxPosture: 90,
@@ -535,7 +554,7 @@ config.shield = { ...deepMerge(JSON.parse(JSON.stringify(config.guard)), shieldO
 // to deflect comfortably (half the perfect window, and a deflect barely rattles it), but every bite
 // commits it: dodge aside and cut it down while it recovers, or throw a star at it.
 const dogOverrides = {
-  name: 'Guard dog',
+  name: 'Wachhund',
   radius: 0.38,
   maxVitality: 36,
   maxPosture: 40,
@@ -596,5 +615,4 @@ config.stealth = {
   behindAngle: 100, // you are "behind" a suspicious enemy if outside this frontal angle
   plungeRange: 2.2, // horizontal reach of a deathblow from above
   plungeHeight: 1.2, // you must be at least this high above him
-  checkpointRadius: 2.2,
 };

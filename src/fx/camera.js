@@ -10,7 +10,10 @@ import { terrainHeight } from '../world/level.js';
 // and eaves, the watchtower deck and roof, buildings, rocks). Collected from the meshes before they
 // are merged. The camera never sits inside or behind one of them: it lowers under roofs and eaves
 // first, and pulls in toward you when that is not enough.
-const occluders = [];
+// One set per area (the areas share coordinates): occluderSet() picks the set that is filled and used.
+const occluderSets = { dojo: [] };
+let occluders = occluderSets.dojo;
+export function occluderSet(name) { occluders = occluderSets[name] ||= []; }
 export function addCameraOccluders(root, exclude = new Set()) {
   root.updateMatrixWorld(true);
   const box = new THREE.Box3(), size = new THREE.Vector3();
@@ -26,7 +29,7 @@ export function addCameraOccluders(root, exclude = new Set()) {
   };
   visit(root);
 }
-export function clearCameraOccluders() { occluders.length = 0; }
+export function clearCameraOccluders(name) { (name ? occluderSets[name] || [] : occluders).length = 0; }
 export function cameraOccluderCount() { return occluders.length; }
 const ray = new THREE.Ray(), hitP = new THREE.Vector3();
 // Free distance from `from` along unit `dir` (up to len) before the first occluder.

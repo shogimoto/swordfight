@@ -295,8 +295,15 @@ export function buildDojo(scene) {
   mergeStatic(scene, { candidates: scene.children.filter((o) => !before.has(o)), exclude: new Set([door, outside, ...screens.map((sc) => sc.mesh), ...chunks.map((c) => c.mesh)]) });
   mergeStatic(outside);
 
+  // everything this area added, except the moon and sky light (shared by every area): hidden while away
+  let hiddenWhileAway = [];
+  const areaObjects = scene.children.filter((o) => !before.has(o) && o !== moon && o !== moon.target && !o.isHemisphereLight);
   return {
     moon,
+    setVisible(v) { // remembers what it hid, so things meant to stay hidden (petals before phase 2) stay so
+      if (!v) { hiddenWhileAway = areaObjects.filter((o) => o.visible); for (const o of hiddenWhileAway) o.visible = false; }
+      else { for (const o of hiddenWhileAway) o.visible = true; hiddenWhileAway = []; }
+    },
     setDoor(s) { doorTarget = s === 'open' ? 2.5 : 0; if (s === 'open') doorX = 2.5; },
     breakWall(impactAt) {
       if (broken) return;

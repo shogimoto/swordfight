@@ -21,11 +21,13 @@ export function createHud(root) {
   <div id="lockdot"></div>
   <div id="banner"></div>
   <div id="enemy-marks"></div>
-  <div id="hidden">◐ hidden</div>
+  <div id="hidden">◐ versteckt</div>
+  <div id="prompt"></div>
   <div id="tools">
-    <div class="stars" title="Shuriken (E / X): pick stuck ones up again, the shrine refills them"><svg viewBox="-10 -10 20 20"><path d="M0-9 2-2 9 0 2 2 0 9-2 2-9 0-2-2Z"/><circle r="1.6" fill="#111"/></svg><b>0</b></div>
-    <div class="art" data-art="whirl" title="Whirlwind: hold deflect + throw"><i></i><span>Whirlwind</span><small>block + E</small></div>
-    <div class="art" data-art="cleave" title="Cleave: hold deflect + attack"><i></i><span>Cleave</span><small>block + J</small></div>
+    <div class="flasks" title="Heilflaschen (R / Steuerkreuz hoch): ein Schrein füllt sie auf"><svg viewBox="0 0 20 24"><path d="M7 1h6v4l1 1v2c3 1 5 4 5 7 0 5-4 8-9 8s-9-3-9-8c0-3 2-6 5-7V6l1-1z"/></svg><b>0</b></div>
+    <div class="stars" title="Shuriken (E / X): steckengebliebene wieder aufheben, ein Schrein füllt auf"><svg viewBox="-10 -10 20 20"><path d="M0-9 2-2 9 0 2 2 0 9-2 2-9 0-2-2Z"/><circle r="1.6" fill="#111"/></svg><b>0</b></div>
+    <div class="art" data-art="whirl" title="Wirbelschnitt: Blocken halten + Werfen"><i></i><span>Wirbelschnitt</span><small>Block + E</small></div>
+    <div class="art" data-art="cleave" title="Doppelhieb: Blocken halten + Angriff"><i></i><span>Doppelhieb</span><small>Block + J</small></div>
   </div>
   <pre id="frames"></pre>
   `;
@@ -40,6 +42,8 @@ export function createHud(root) {
   let bannerUntil = 0, kanjiUntil = 0, kanjiId = 0;
   const marksRoot = $('#enemy-marks'), hiddenEl = $('#hidden');
   const starsEl = $('#tools .stars b'), starsBox = $('#tools .stars');
+  const flaskEl = $('#tools .flasks b'), flaskBox = $('#tools .flasks'), promptEl = $('#prompt');
+  let promptTxt = '';
   const artEls = [...root.querySelectorAll('#tools .art')].map((e) => ({ name: e.dataset.art, el: e, ring: e.querySelector('i'), keys: e.querySelector('small') }));
   let lastPad = null;
   const marks = [];
@@ -76,15 +80,15 @@ export function createHud(root) {
       const p = sim.player, now = performance.now();
       // Top bar: the duel opponent, or (in the level) a boss/warden that is fighting you.
       const f = focusEnemy(sim);
-      const b = sim.mode !== 'level' ? sim.boss : f && (f.kind === 'boss' || f.kind === 'brute' || f.kind === 'spear') && f.awareness === 'alerted' ? f : null;
+      const b = sim.mode !== 'level' ? (sim.mode === 'berg' ? null : sim.boss) : f && (f.kind === 'boss' || f.kind === 'brute' || f.kind === 'spear') && f.awareness === 'alerted' ? f : null;
       root.classList.toggle('no-boss', !b);
       this.updateMarks(sim, project, b, now);
       el.plVit.style.transform = `scaleX(${(p.stats.vitality / p.stats.maxVitality).toFixed(3)})`;
       postureStyle(el.plPost, el.plPostBar, p.stats.posture / p.stats.maxPosture);
-      hiddenEl.style.display = sim.mode === 'level' && isHidden(sim) ? 'block' : 'none';
+      hiddenEl.style.display = sim.mode === "level" && isHidden(sim) ? 'block' : 'none';
       this.updateTools(sim);
       const kb = sim.enemies[kanjiId] || sim.boss;
-      const head = project(kb.pos.x, 2.55 + kb.pos.y, kb.pos.z);
+      const head = kb ? project(kb.pos.x, 2.55 + kb.pos.y, kb.pos.z) : { visible: false };
       const showK = now < kanjiUntil && head.visible;
       el.kanji.style.display = showK ? 'block' : 'none';
       if (showK) el.kanji.style.transform = `translate(${head.x}px, ${head.y}px) translate(-50%, -100%)`;
@@ -111,11 +115,19 @@ export function createHud(root) {
       const p = sim.player;
       if (starsEl.textContent !== String(p.ammo)) starsEl.textContent = p.ammo;
       starsBox.classList.toggle('empty', p.ammo <= 0);
+      if (flaskEl.textContent !== String(p.flasks)) flaskEl.textContent = p.flasks;
+      flaskBox.classList.toggle('empty', p.flasks <= 0);
+      const near = sim.nearShrine;
+      const txt = near ? (near.danger ? 'Feinde in der Nähe · kein Rasten' : `${usingPad ? 'Y' : 'F'} · Rasten`) : '';
+      if (txt !== promptTxt) { promptTxt = txt; promptEl.textContent = txt; promptEl.classList.toggle('show', !!txt); promptEl.classList.toggle('danger', !!(near && near.danger)); }
       if (lastPad !== !!usingPad) {
         lastPad = !!usingPad;
-        for (const a of artEls) a.keys.textContent = a.name === 'whirl' ? (usingPad ? 'LB + X' : 'block + E') : (usingPad ? 'LB + RB' : 'block + J');
+        for (const a of artEls) a.keys.textContent = a.name === 'whirl' ? (usingPad ? 'LB + X' : 'Block + E') : (usingPad ? 'LB + RB' : 'Block + J');
       }
       for (const a of artEls) {
+        const locked = !!(p.arts && !p.arts[a.name]);
+        a.el.style.display = locked ? 'none' : '';
+        if (locked) continue;
         const cd = config.player.arts[a.name].cooldown, left = Math.max(0, p.artReadyAt[a.name] - sim.activeFrame);
         const k = cd > 0 ? 1 - left / cd : 1;
         a.ring.style.background = `conic-gradient(#e8c27a ${(k * 360).toFixed(1)}deg, rgba(255,255,255,.12) 0)`;
@@ -151,8 +163,8 @@ export function createHud(root) {
     },
     updateFrames(sim, showFrames, b) {
       const p = sim.player;
-      el.frames.style.display = showFrames ? 'block' : 'none';
-      if (showFrames) {
+      el.frames.style.display = showFrames && b ? 'block' : 'none';
+      if (showFrames && b) {
         const m = b.moveName ? b.cfg.moves[b.moveName] : null;
         let phase = '';
         if (m) phase = b.t < m.startup ? `startup ${b.t}/${m.startup}` : b.t < m.startup + m.active ? `ACTIVE ${b.t - m.startup + 1}/${m.active}` : `recovery ${b.t - m.startup - m.active}/${m.recovery}`;

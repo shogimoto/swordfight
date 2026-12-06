@@ -440,7 +440,7 @@ export function posePlayer(fig, p, { calm = false, dt = 1 / 60, guardLow = 0, gu
   return { trail, glow: 0 };
 }
 
-const LEGS_STILL = new Set(['dead', 'deathblown', 'broken', 'stagger', 'hitstun', 'throw', 'block', 'aim', 'dormant']);
+const LEGS_STILL = new Set(['yielded', 'dead', 'deathblown', 'broken', 'stagger', 'hitstun', 'throw', 'block', 'aim', 'dormant']);
 export function poseBoss(fig, b, dt = 1 / 60) {
   // only a living, standing enemy walks (corpses and the reeling keep their legs still)
   const walk = (b.state === 'approach' || b.state === 'strafe' || b.walking > 0) && !LEGS_STILL.has(b.state);
@@ -489,6 +489,10 @@ export function poseBoss(fig, b, dt = 1 / 60) {
       extra.legs = [1.2, 0.2];
       break;
     }
+    case 'yielded': // the master after the trial: kneeling, blade lowered
+      pose = { ...POSES.neutral, lean: 0.6, crouch: 0.75, pitch: 1.35, yaw: 0.2, wrist: -0.6 };
+      extra.legs = [1.2, 0.2];
+      break;
     case 'rest':
       pose = fig.spear ? mix(SPEAR.rest, SPEAR.guard, 0.2) : mix(POSES.rest, POSES.guard, 0.3);
       break;

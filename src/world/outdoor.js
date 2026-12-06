@@ -2,6 +2,7 @@
 // gates, watchtower, shrine, rocks, pines, instanced tall grass that sways in the wind and bends
 // away from the player, drifting leaves. Built from primitives; all positions come from LEVEL.
 import * as THREE from 'three';
+import { makeShrine } from './shrine.js';
 import { addCameraOccluders } from '../fx/camera.js';
 import { mergeStatic } from '../fx/mergeStatic.js';
 import { config } from '../config.js';
@@ -144,25 +145,8 @@ export function buildOutdoor(scene) {
     stringer.rotation.x = -Math.atan2(T.height, r.z1 - r.z0);
   }
 
-  // ---- shrine (checkpoint) ------------------------------------------------------
-  const sh = LEVEL.shrine;
-  const shrine = new THREE.Group();
-  shrine.position.set(sh.x, 0, sh.z + 1.2);
-  root.add(shrine);
-  box(1.6, 0.4, 1.6, stone, 0, 0.2, 0, shrine);
-  box(1.0, 1.0, 0.9, wood, 0, 0.9, 0, shrine);
-  const sroof = new THREE.Mesh(new THREE.ConeGeometry(1.0, 0.6, 4), tile);
-  sroof.position.y = 1.7; sroof.rotation.y = Math.PI / 4; shrine.add(sroof);
-  const flameMat = new THREE.MeshBasicMaterial({ color: 0x664422 });
-  const flame = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), flameMat);
-  flame.position.set(0, 0.55, -0.7); shrine.add(flame);
-  const shrineLight = new THREE.PointLight(0xffaa55, 0.5, 9, 1.6);
-  shrineLight.position.set(0, 1.0, -1.0); shrine.add(shrineLight);
-  // torii in front of the shrine
-  const red = new THREE.MeshStandardMaterial({ color: 0xa3281e, roughness: 0.7 });
-  for (const sx of [-1, 1]) box(0.18, 2.6, 0.18, red, sh.x + sx * 1.3, 1.3, sh.z - 1.8, root);
-  box(3.4, 0.2, 0.25, red, sh.x, 2.6, sh.z - 1.8, root);
-  box(3.0, 0.14, 0.2, red, sh.x, 2.2, sh.z - 1.8, root);
+  // ---- shrines (rest points) -------------------------------------------------------
+  const shrines = LEVEL.shrines.map((sh) => makeShrine(root, sh, terrainHeight(sh.x, sh.z + 1.2)));
 
   // ---- rocks + pines ------------------------------------------------------------
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x6a6760, roughness: 0.9, flatShading: true });
@@ -254,17 +238,12 @@ export function buildOutdoor(scene) {
   root.add(leaves);
   const dummy = new THREE.Object3D();
 
-  let shrineLit = false;
   addCameraOccluders(root); // walls, caps, roofs, tower: the camera stays out of them
   mergeStatic(root); // one draw call per material for walls, bridge, tower, shrine, torii, rocks
 
   return {
     root,
-    setShrineLit(on) {
-      shrineLit = on;
-      flameMat.color.set(on ? 0xffc070 : 0x664422);
-      shrineLight.intensity = on ? 6 : 0.5;
-    },
+    setShrineLit(id) { for (const sh of shrines) sh.setLit(sh.id === id); }, // the shrine you last rested at
     update(dt, t, player) {
       waterUniforms.uTime.value = t;
       grassUniforms.uTime.value = t;
@@ -281,7 +260,7 @@ export function buildOutdoor(scene) {
         leaves.setMatrixAt(i, dummy.matrix);
       }
       leaves.instanceMatrix.needsUpdate = true;
-      if (shrineLit) shrineLight.intensity = 6 + Math.sin(t * 9) * 0.6;
+      for (const sh of shrines) sh.update(t);
     },
   };
 }

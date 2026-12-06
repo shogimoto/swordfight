@@ -459,14 +459,58 @@ export function scenarios(api) {
     assert(sim.player.pos.z > config.arena.room[1], 'sealed door holds: z=' + sim.player.pos.z);
   });
 
-  test('shrine: resting heals and sets the respawn point', () => {
+  test('shrine: F next to it asks to rest (not with an enemy on you); the sim respawns you there', () => {
     const sim = level({ bossAI: false });
-    sim.player.stats.vitality = 20;
-    place(sim.player, 20, -66.5);
-    const ev = run(sim, 3);
-    assert(has(ev, 'checkpoint') && sim.checkpoint === 'shrine' && sim.player.stats.vitality === config.player.maxVitality, 'checkpoint');
-    const again = createSim({ mode: 'level', spawnAt: 'shrine' });
-    assert(Math.hypot(again.player.pos.x - 20, again.player.pos.z + 64) < 4, 'respawn at the shrine');
+    for (const e of sim.enemies) e.perceptive = false;
+    place(sim.player, 20, -64.5);
+    const ev = run(sim, 3, (i) => (i === 1 ? makeInput({ pressed: { interact: true } }) : idle()));
+    assert(sim.nearShrine && sim.nearShrine.id === 'vorhof' && evOf(ev, 'rest').length === 1, 'rest: ' + ev.map((e) => e.type));
+    const g = sim.enemies.find((e) => e.kind === 'guard');
+    api.alert(sim, g, false); place(g, 22, -60);
+    const ev2 = run(sim, 3, (i) => (i === 1 ? makeInput({ pressed: { interact: true } }) : idle()));
+    assert(has(ev2, 'restBlocked') && !has(ev2, 'rest'), 'no rest in a fight: ' + ev2.map((e) => e.type));
+    const again = createSim({ mode: 'level', spawnAt: 'vorhof' });
+    assert(Math.hypot(again.player.pos.x - 20, again.player.pos.z + 64) < 3, 'respawn at the shrine');
+  });
+
+  test('campaign: flasks heal and run out; locked arts stay locked; beaten mini-bosses stay gone', () => {
+    const sim = duel(6);
+    sim.player.stats.vitality = 30;
+    const F = config.flask;
+    const ev = run(sim, F.frames + 2, (i) => (i === 0 ? makeInput({ pressed: { heal: true } }) : idle()));
+    assert(has(ev, 'drink') && has(ev, 'healed') && sim.player.stats.vitality === 30 + F.heal && sim.player.flasks === F.charges - 1, 'one flask: ' + sim.player.stats.vitality);
+    sim.player.flasks = 0;
+    const ev2 = run(sim, 5, (i) => (i === 0 ? makeInput({ pressed: { heal: true } }) : idle()));
+    assert(has(ev2, 'flaskEmpty') && !has(ev2, 'drink'), 'empty');
+    const camp = createSim({ mode: 'level', progress: { defeated: ['dojo:3'], arts: { whirl: true } } });
+    const spear = camp.enemies.find((e) => e.kind === 'spear');
+    assert(spear.state === 'dead' && spear.key === 'dojo:3', 'the beaten spear stays gone');
+    assert(camp.player.arts.whirl && !camp.player.arts.cleave, 'arts from the save');
+    const d = createSim({ bossAI: false, player: [0, -1.1], boss: [0, 1.1] }); d.player.arts = { whirl: false, cleave: false };
+    const ev3 = run(d, 30, (i) => (i === 0 ? makeInput({ held: { deflect: true }, pressed: { attack: true } }) : i < 3 ? holdDeflect() : idle()));
+    assert(has(ev3, 'artLocked') && !has(ev3, 'art') && has(ev3, 'swing'), 'locked cleave = a normal swing: ' + ev3.map((e) => e.type));
+  });
+
+  test('campaign: the master\'s trial ends with him yielding, the way to the mountain path opens', () => {
+    const sim = level({ bossAI: false });
+    const M = sim.boss;
+    assert(M.rank === 'boss', 'master is the boss');
+    M.deathblows = M.cfg.deathblowsToKill - 1;
+    api.alert(sim, M, false); M.state = 'broken'; M.t = 0;
+    place(sim.player, M.pos.x, M.pos.z - 1.6); sim.player.yaw = 0;
+    const ev = run(sim, 200, (i) => (i === 0 ? press('attack') : idle()));
+    assert(has(ev, 'trialPassed') && M.state === 'yielded' && sim.trialDone && !has(ev, 'bossDefeated'), 'trial: ' + [...new Set(ev.map((e) => e.type))] + ' ' + M.state);
+    assert(ev.find((e) => e.type === 'deathblow').trial, 'the last blow is marked as the trial');
+    sim.world.wallBroken = true;
+    place(sim.player, 0, 25.6);
+    const ev2 = run(sim, 3);
+    assert(evOf(ev2, 'areaExit').length === 1 && ev2.find((e) => e.type === 'areaExit').to === 'berg', 'exit: ' + ev2.map((e) => e.type));
+    const loaded = createSim({ mode: 'level', progress: { defeated: ['dojo:4'] } });
+    assert(loaded.boss.state === 'yielded' && loaded.trialDone && loaded.world.wallBroken, 'after loading: the master kneels and the garden is open');
+    const berg = createSim({ mode: 'berg' });
+    assert(!berg.enemies.length && berg.player.pos.z > 0, 'the mountain path loads');
+    const ev3 = run(berg, 120, () => makeInput({ moveY: -1, camYaw: 0 }));
+    assert(has(ev3, 'areaExit') && ev3.find((e) => e.type === 'areaExit').to === 'dojo', 'back to the dojo: ' + [...new Set(ev3.map((e) => e.type))]);
   });
 
   // ---- the watchtower archer -------------------------------------------------------------------

@@ -140,6 +140,8 @@ export const sfx = {
     for (const w of [0, 0.22]) { tone(520, 300, 0.12, 0.35, 'sawtooth', w); burst({ dur: 0.12, gain: 0.45, type: 'bandpass', freq: 900, q: 2, sweepTo: 500, when: w }); }
   },
   snarl(big = false) { if (!ctx) return; tone(big ? 130 : 160, big ? 90 : 120, big ? 0.35 : 0.2, 0.25, 'sawtooth'); burst({ dur: big ? 0.3 : 0.16, gain: 0.25, type: 'lowpass', freq: 600 }); },
+  // Healing flask: a cork and two gulps.
+  drink() { if (!ctx) return; tone(700, 420, 0.05, 0.25, 'triangle'); for (const w of [0.18, 0.42]) { tone(160, 110, 0.12, 0.3, 'sine', w); burst({ dur: 0.1, gain: 0.18, type: 'lowpass', freq: 500, when: w }); } },
   swing(heavy = false) {
     if (!ctx) return;
     burst({ dur: heavy ? 0.22 : 0.14, gain: heavy ? 0.35 : 0.22, type: 'bandpass', freq: 500, q: 1.5, sweepTo: 2400 });

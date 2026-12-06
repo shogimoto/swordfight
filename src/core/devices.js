@@ -8,18 +8,20 @@ const KEYMAP = {
   deflect: ['KeyK'],
   dodge: ['ShiftLeft', 'ShiftRight', 'KeyL'],
   jump: ['Space'],
-  lockon: ['KeyQ', 'KeyF'],
+  lockon: ['KeyQ'],
   crouch: ['ControlLeft', 'KeyC'],
   throw: ['KeyE'],
+  heal: ['KeyR'], // R restarts instead once you are dead
+  interact: ['KeyF'], // rest at a shrine
 };
 // Standard gamepad mapping (Xbox names / PlayStation names)
-const PAD = { jump: 0 /* A / Cross */, dodge: 1 /* B / Circle */, deflect: 4 /* LB / L1 */, attack: 5 /* RB / R1 */, crouch: 10 /* L3 */, lockon: 11 /* R3 */, restart: 8, pause: 9, throw: 2 /* X / Square */ };
+const PAD = { jump: 0 /* A / Cross */, dodge: 1 /* B / Circle */, deflect: 4 /* LB / L1 */, attack: 5 /* RB / R1 */, crouch: 10 /* L3 */, lockon: 11 /* R3 */, restart: 8, pause: 9, throw: 2 /* X / Square */, heal: 12 /* D-pad up */, interact: 3 /* Y / Triangle (near a shrine; else the tweak panel) */ };
 // Triggers double the shoulder buttons (LT/L2 = deflect, RT/R2 = attack) for players who prefer them.
 const TRIGGER = { deflect: 6, attack: 7 };
 
 export function createDevices(canvas) {
   const keys = new Set();
-  const latch = { attack: false, deflect: false, dodge: false, jump: false, lockon: false, throw: false };
+  const latch = { attack: false, deflect: false, dodge: false, jump: false, lockon: false, throw: false, heal: false, interact: false };
   const mouse = { left: false, right: false, dx: 0, dy: 0 };
   let padPrev = [];
   let padCrouch = false;
@@ -36,7 +38,7 @@ export function createDevices(canvas) {
     keys.add(e.code);
     const a = actionForKey(e.code);
     if (a && a in latch) latch[a] = true;
-    if (e.code === 'KeyR') meta.restart = true;
+    if (e.code === 'KeyR' && meta.dead) { meta.restart = true; latch.heal = false; }
     meta.usingPad = false;
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
@@ -94,7 +96,7 @@ export function createDevices(canvas) {
         const [lx, ly] = stick(pad.axes[0] || 0, pad.axes[1] || 0);
         if (lx || ly || b.some(Boolean)) meta.usingPad = true;
         mx += lx; my -= ly;
-        for (const a of ['attack', 'deflect', 'dodge', 'jump', 'lockon', 'throw']) if (edge(PAD[a]) || (a in TRIGGER && edge(TRIGGER[a]))) inp.pressed[a] = true;
+        for (const a of ['attack', 'deflect', 'dodge', 'jump', 'lockon', 'throw', 'heal', 'interact']) if (edge(PAD[a]) || (a in TRIGGER && edge(TRIGGER[a]))) inp.pressed[a] = true;
         if (b[PAD.deflect] || b[TRIGGER.deflect]) deflect = true;
         if (edge(PAD.crouch)) padCrouch = !padCrouch;
         if (edge(PAD.restart)) meta.restart = true;

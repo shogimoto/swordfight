@@ -2,7 +2,7 @@
 import { config } from '../config.js';
 import { DEG, wrapAngle, yawTo, dist2D } from '../core/math.js';
 
-export const isAlive = (e) => e && e.state !== 'dead';
+export const isAlive = (e) => e && e.state !== 'dead' && e.state !== 'yielded';
 
 export function lockedTarget(sim) {
   const p = sim.player;

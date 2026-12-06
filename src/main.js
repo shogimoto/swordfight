@@ -24,6 +24,12 @@ import { createMusic } from './fx/music.js';
 import { createIntro } from './ui/intro.js';
 import { createTweakPanel, loadOverrides } from './ui/tweak.js';
 import { lerp, wrapAngle } from './core/math.js';
+import { loadSave, writeSave, newSave, recordDefeat, learn, ART_INFO } from './campaign/save.js';
+import { createShrineMenu } from './ui/shrineMenu.js';
+import { createCutscene } from './ui/cutscene.js';
+import { buildMountain, makeAreaGate } from './world/mountain.js';
+import { LEVEL, BERG } from './world/level.js';
+import { occluderSet } from './fx/camera.js';
 
 // Test/automation API: the headless harness drives the pure simulation through this.
 window.__dojo = { config, createSim, stepSim, forceBossString, hashSim, makeInput, alert };
@@ -47,6 +53,23 @@ const dojo = buildDojo(scene);
 const screenFx = createScreenFx(scene, document.getElementById('screenfx'));
 
 const outdoor = buildOutdoor(scene);
+// The gate at the back of the master's garden: the way to the mountain path, open after the trial.
+const exitGate = makeAreaGate(scene, 0, 26.85, Math.PI);
+let mountain = null; // the mountain path's scenery while you are there (src/world/mountain.js)
+let area = 'dojo';
+function setArea(next) {
+  if (next === area) return;
+  if (next === 'berg') {
+    dojo.setVisible(false); outdoor.root.visible = false; exitGate.group.visible = false;
+    mountain = buildMountain(scene); // switches the camera occluders to the mountain's set
+  } else {
+    if (mountain) { mountain.dispose(); mountain = null; }
+    occluderSet('dojo');
+    dojo.setVisible(true); outdoor.root.visible = true; exitGate.group.visible = true;
+  }
+  area = next;
+  renderer.compile(scene, camera);
+}
 const playerFig = createFigure({ robe: 0x5d6b70, trim: 0x2c2a26, scarf: 0xd8cdb4 });
 scene.add(playerFig.root);
 const playerTrail = createTrail(scene, 0xcfe3ff);
@@ -75,7 +98,7 @@ let enemyViews = []; // { fig, trail, e }
 let saved = { mode: 'level', easy: false };
 try { saved = { mode: localStorage.getItem('dojo-mode') || 'level', easy: localStorage.getItem('dojo-easy') === '1' }; } catch { /* ignore */ }
 const viewDirTmp = new THREE.Vector3();
-const state = { mode: params.get('mode') || params.get('opponent') || saved.mode, easy: params.has('easy') || saved.easy, checkpoint: null, time: 0, sim: null, paused: true, showFrames: params.has('frames'), tweakOpen: false, started: false, counts: {} };
+const state = { save: params.has('nosave') ? null : loadSave(), menu: null, mode: params.get('mode') || params.get('opponent') || saved.mode, easy: params.has('easy') || saved.easy, checkpoint: null, time: 0, sim: null, paused: true, showFrames: params.has('frames'), tweakOpen: false, started: false, counts: {} };
 window.__dojo.renderer = renderer;
 window.__dojo.game = state;
 window.__dojo.rig = rig;
@@ -95,24 +118,41 @@ function buildEnemyViews(sim) {
   });
 }
 
-function newGame(mode = state.mode, { fromStart = false } = {}) {
+// Modes: the campaign ('level' = the dojo area, 'berg' = the mountain path; 'continue' / 'new' from the
+// menu) and the practice duels (boss, trainee, spear, dog). The campaign reads and writes state.save.
+const CAMPAIGN = new Set(['level', 'berg']);
+const AREA_NAME = { level: 'dojo', berg: 'berg' };
+function saveNow() { if (state.save && !params.has('nosave')) writeSave(state.save); refreshMenu(); }
+function newGame(mode = state.mode, { spawnAt, quiet = false } = {}) {
   blood.clear();
-  if (!['level', 'boss', 'trainee', 'spear', 'dog'].includes(mode)) mode = 'level'; // dog: practice duel, ?mode=dog only
-  if (mode !== state.mode || fromStart) state.checkpoint = null;
+  if (mode === 'new') { state.save = newSave(); saveNow(); mode = 'level'; }
+  if (mode === 'continue') mode = state.save && state.save.shrine && state.save.area === 'berg' ? 'berg' : 'level';
+  if (!['level', 'berg', 'boss', 'trainee', 'spear', 'dog'].includes(mode)) mode = 'level'; // dog: practice duel, ?mode=dog only
+  const campaign = CAMPAIGN.has(mode);
+  if (campaign && !state.save) state.save = newSave();
   state.mode = mode;
-  try { localStorage.setItem('dojo-mode', mode); } catch { /* ignore */ }
+  try { localStorage.setItem('dojo-mode', campaign ? 'level' : mode); } catch { /* ignore */ }
   const difficulty = state.easy ? 'easy' : 'normal';
   const seed = (Date.now() & 0xffff) | 1;
-  state.sim = mode === 'level'
-    ? createSim({ seed, mode: 'level', difficulty, spawnAt: state.checkpoint })
+  const sv = state.save;
+  if (campaign && spawnAt === undefined) spawnAt = sv.shrine && sv.area === AREA_NAME[mode] ? sv.shrine : null;
+  state.checkpoint = typeof spawnAt === 'string' ? spawnAt : null;
+  state.sim = campaign
+    ? createSim({ seed, mode, difficulty, spawnAt, progress: { defeated: sv.defeated, arts: sv.arts, trialDone: sv.trialDone } })
     : createSim({ seed, opponent: mode, difficulty });
   buildEnemyViews(state.sim);
+  if (area !== 'dojo') setArea('dojo'); // reset the dojo's scenery while it is shown, then switch
   dojo.reset();
+  if (state.sim.world.wallBroken) dojo.breakWall({ x: 0, z: 9 });
+  setArea(mode === 'berg' ? 'berg' : 'dojo');
   dojo.setDoor(mode === 'level' ? 'open' : 'closed');
-  outdoor.setShrineLit(state.checkpoint === 'shrine');
+  outdoor.setShrineLit(sv && sv.shrine);
+  if (mountain) mountain.setShrineLit(sv && sv.shrine);
+  exitGate.setOpen(!!state.sim.trialDone);
   rig.yaw = state.sim.player.yaw;
-  const label = mode === 'level' ? (state.checkpoint ? 'Shrine' : 'The path to the dojo') : mode === 'trainee' ? 'Training' : mode === 'spear' ? 'Duel · the spear' : mode === 'dog' ? 'Practice · the guard dog' : 'Duel';
-  hud.showBanner(label + (state.easy ? ' · Easy' : ''), 1600);
+  const shrineName = state.checkpoint && [...LEVEL.shrines, ...BERG.shrines].find((s) => s.id === state.checkpoint)?.name;
+  const label = mode === 'berg' ? (shrineName || 'Der Bergpfad') : mode === 'level' ? (shrineName || 'Der Weg zum Dojo') : mode === 'trainee' ? 'Übung · Trainingspartner' : mode === 'spear' ? 'Übung · die Speerkämpferin' : mode === 'dog' ? 'Übung · der Wachhund' : 'Übung · der Meister';
+  if (!quiet) hud.showBanner(label + (state.easy ? ' · Leicht' : ''), 1600);
   const ez = document.getElementById('easy');
   if (ez) ez.checked = state.easy;
   document.querySelectorAll('[data-opp]').forEach((b) => b.classList.toggle('sel', b.dataset.opp === state.mode));
@@ -194,25 +234,25 @@ function handleEvent(e) {
       if (v) { v.flashT = config.fx.enemyFlash.duration; blood.spray(e.at, slashDir, v.e.pos.y); }
       break;
     }
-    case 'grabbed': devices.rumble(1, 300); sfx.grab(); sparks.burst('hit', e.at); screenFx.hurt(1); hud.showBanner('Grabbed — dodge the 危 grab', 1300, 'red'); break;
+    case 'grabbed': devices.rumble(1, 300); sfx.grab(); sparks.burst('hit', e.at); screenFx.hurt(1); hud.showBanner('Gepackt · dem 危 Griff ausweichen', 1300, 'red'); break;
     case 'swing': if (e.art) sfx.artSwing(e.art); else sfx.swing(e.combo === 2); break;
-    case 'art': devices.rumble(0.3, 90); hud.showBanner(e.art === 'whirl' ? 'Whirlwind' : 'Cleave', 700); break;
+    case 'art': devices.rumble(0.3, 90); hud.showBanner(ART_INFO[e.art].name, 700); break;
     case 'artNotReady': sfx.empty(); break;
     case 'shurikenThrow': sfx.shurikenThrow(); break;
     case 'shurikenHit': sfx.shurikenHit(); sparks.burst('hit', e.at); if (e.id != null) { const v = enemyViews[e.id]; if (v) v.flashT = config.fx.enemyFlash.duration * 0.6; } break;
     case 'shurikenBlocked': sfx.shurikenBlocked(); sparks.burst('block', e.at); break;
     case 'shurikenStuck': sfx.shurikenStuck(); break;
     case 'shurikenPickup': sfx.pickup(); break;
-    case 'shurikenEmpty': sfx.empty(); hud.showBanner('No shuriken left', 800); break;
+    case 'shurikenEmpty': sfx.empty(); hud.showBanner('Keine Shuriken mehr', 800); break;
     case 'bossMove':
       if (e.kind === 'dog') sfx.snarl(e.move === 'leap');
       if (e.perilous) { sfx.perilous(); hud.perilous(Math.max(0.6, e.startup / 60), e.id); screenFx.perilous(); }
       else if (e.kind !== 'dog') setTimeout(() => sfx.swing(e.move === 'overhead' || e.move === 'slashC'), Math.max(0, (e.startup - 6) * 16.7));
       break;
-    case 'postureBreak': devices.rumble(e.who === 'player' ? 0.9 : 0.5, 220); sfx.postureBreak(); sparks.burst('perfect', e.at); screenFx.shockwave(e.at, e.who === 'boss' ? 0xffc070 : 0xff5040); if (e.who === 'player') hud.showBanner('Posture broken', 900, 'red'); break;
-    case 'deathblow': devices.rumble(0.9, 260); sprayKill(e); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.6, '#ff2a10'); screenFx.shockwave(e.at, 0xff3020); if (!['guard', 'archer', 'shield', 'dog'].includes(e.kind)) hud.showBanner('Deathblow', 1600, 'red big'); break;
-    case 'stealthKill': devices.rumble(0.7, 200); sprayKill(e); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.45, '#ff2a10'); hud.showBanner(e.aerial ? 'Plunging deathblow' : 'Stealth deathblow', 1300, 'red'); break;
-    case 'mikiri': sfx.mikiri(); sparks.burst('dust', e.at); hud.showBanner('Mikiri counter', 900); break;
+    case 'postureBreak': devices.rumble(e.who === 'player' ? 0.9 : 0.5, 220); sfx.postureBreak(); sparks.burst('perfect', e.at); screenFx.shockwave(e.at, e.who === 'boss' ? 0xffc070 : 0xff5040); if (e.who === 'player') hud.showBanner('Haltung gebrochen', 900, 'red'); break;
+    case 'deathblow': devices.rumble(0.9, 260); if (!e.trial) sprayKill(e); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.6, '#ff2a10'); screenFx.shockwave(e.at, 0xff3020); if (!e.trial && !['guard', 'archer', 'shield', 'dog'].includes(e.kind)) hud.showBanner('Todesstoß', 1600, 'red big'); break;
+    case 'stealthKill': devices.rumble(0.7, 200); sprayKill(e); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.45, '#ff2a10'); hud.showBanner(e.aerial ? 'Todesstoß von oben' : 'Todesstoß aus dem Hinterhalt', 1300, 'red'); break;
+    case 'mikiri': sfx.mikiri(); sparks.burst('dust', e.at); hud.showBanner('Mikiri-Konter', 900); break;
     case 'jumpKick': sfx.kick(); sparks.burst('dust', e.at); break;
     case 'sweepDodged': sparks.burst('dust', { ...e.at, y: e.at.y - 1.2 }); break;
     case 'dodge': sfx.step(); break;
@@ -222,14 +262,82 @@ function handleEvent(e) {
     case 'alerted': sfx.alerted(); hud.flagAlert(e.id); break;
     case 'bark': sfx.bark(); break;
     case 'lostTrack': hud.flagLost(e.id); break;
-    case 'checkpoint': state.checkpoint = e.id; outdoor.setShrineLit(true); sfx.checkpoint(); hud.showBanner('Shrine · rested — checkpoint', 2200); break;
+    case 'rest': rest(e.id); break;
+    case 'restBlocked': sfx.empty(); hud.showBanner('Kein Rasten, solange dich Feinde jagen', 1400, 'red'); break;
+    case 'drink': sfx.drink(); break;
+    case 'healed': sfx.pickup(); sparks.burst('dust', e.at); break;
+    case 'flaskEmpty': sfx.empty(); hud.showBanner('Keine Heilflasche mehr · ein Schrein füllt sie auf', 1300); break;
+    case 'artLocked': hud.showBanner(`${ART_INFO[e.art].name}: noch nicht gelernt (Schrein)`, 1200); break;
+    case 'trialPassed': trialPassed(e); break;
+    case 'areaExit': changeArea(e.to); break;
     case 'bossStart': dojo.setDoor('closed'); sfx.wallBreak(); hud.showBanner(sim.boss.cfg.name, 2600, 'big'); break;
-    case 'phase': hud.showBanner(e.kind === 'boss' ? 'He rises again' : 'Still standing', 2200, 'red big'); break;
+    case 'phase': hud.showBanner(e.kind === 'boss' ? 'Er erhebt sich erneut' : 'Noch nicht besiegt', 2200, 'red big'); break;
     case 'wallBreak': setTimeout(() => { dojo.breakWall(state.sim.boss.pos); sfx.wallBreak(); rig.addShake(0.5); screenFx.flash(0.4, '#dfe6ff'); }, 900); break;
-    case 'enemyKilled': if (e.kind === 'brute') hud.showBanner('The warden falls', 1800); if (e.kind === 'spear') hud.showBanner('The spear falls', 1800); break;
-    case 'bossDefeated': hud.showBanner('Victory · press R to play again', 6000, 'big'); break;
-    case 'playerDied': sfx.death(); hud.showBanner(state.mode === 'level' ? `死 · press R / A to return to ${state.checkpoint ? 'the shrine' : 'the start'}` : '死 · press R / A to retry', 6000, 'red big'); break;
+    case 'enemyKilled': {
+      const pts = CAMPAIGN.has(state.mode) && state.save ? recordDefeat(config, state.save, e.key, e.rank) : 0;
+      if (pts) saveNow();
+      if (e.kind === 'brute') hud.showBanner('Der Hofwächter fällt', 1800);
+      if (e.kind === 'spear') hud.showBanner('Shirane Aoi ist besiegt' + (pts ? ` · +${pts} ${pts === 1 ? 'Punkt' : 'Punkte'}` : ''), 2400, 'big');
+      break;
+    }
+    case 'bossDefeated': hud.showBanner('Sieg · R / A für eine neue Runde', 6000, 'big'); break;
+    case 'playerDied': sfx.death(); hud.showBanner(CAMPAIGN.has(state.mode) ? `死 · R / A: zurück ${state.save && state.save.shrine ? 'zum Schrein' : 'zum Anfang'}` : '死 · R / A: noch einmal', 6000, 'red big'); break;
   }
+}
+
+// ---- campaign: shrines, the trial, area changes ---------------------------------
+const shrineMenu = createShrineMenu(document.getElementById('shrine'), config);
+const cutscene = createCutscene(document.getElementById('cutscene'));
+const loadingEl = document.getElementById('loading'), hudEl = document.getElementById('hud');
+window.__dojo.shrineMenu = shrineMenu; window.__dojo.cutscene = cutscene;
+window.__dojo.save = () => state.save;
+// Resting: save, rebuild the area around that shrine (refills, enemies back), then the shrine menu.
+function rest(id) {
+  const sh = [...LEVEL.shrines, ...BERG.shrines].find((s) => s.id === id);
+  if (!sh || !state.save) return;
+  state.save.shrine = id;
+  state.save.area = AREA_NAME[state.mode] || 'dojo';
+  saveNow();
+  sfx.checkpoint();
+  newGame(state.mode, { spawnAt: id, quiet: true });
+  state.menu = 'shrine';
+  document.exitPointerLock?.();
+  shrineMenu.open(sh, state.save, {
+    onLearn(name) { if (learn(config, state.save, name)) { state.sim.player.arts = { ...state.save.arts }; saveNow(); sfx.perfect(); } },
+    onClose() { state.menu = null; devices.syncPad(); if (!devices.meta.usingPad) requestLock(); hud.showBanner(sh.name, 1400); },
+  });
+}
+function trialPassed(e) {
+  const pts = state.save ? recordDefeat(config, state.save, e.key, e.rank) : 0;
+  state.save.trialDone = true;
+  saveNow();
+  exitGate.setOpen(true);
+  state.sim.world.doorSealed = false; dojo.setDoor('open'); // the trial is over: the dojo opens again
+  const m = state.sim.boss, pl = state.sim.player;
+  state.menu = 'cutscene';
+  setTimeout(() => cutscene.play([
+    { who: 'Kuroba Sōen', text: 'Genug. Steck dein Schwert ein.', sec: 3.2 },
+    { who: 'Kuroba Sōen', text: 'Du hast mich nicht mit Kraft bezwungen, sondern mit Geduld. Das ist alles, was ich dich lehren konnte.', sec: 5.5 },
+    { who: 'Kuroba Sōen', text: 'Kagehara sammelt seine Krieger im Bergtempel. Wer das Tal befreien will, muss dort beginnen.', sec: 5.5 },
+    { who: 'Kuroba Sōen', text: 'Nimm den Pfad hinter dem Garten. Ich halte das Dojo, bis du zurückkehrst.', sec: 5 },
+    { who: '', text: 'Die Prüfung ist bestanden.' + (pts ? ` +${pts} Punkte für Kampfkünste: an einem Schrein einlösen.` : ''), sec: 4 },
+  ], {
+    // from the side of the line between you, slowly circling
+    center: { x: (m.pos.x + pl.pos.x) / 2, y: m.pos.y, z: (m.pos.z + pl.pos.z) / 2 },
+    startAngle: Math.atan2(m.pos.x - pl.pos.x, m.pos.z - pl.pos.z) + Math.PI * 0.42,
+    done() { state.menu = null; devices.syncPad(); hud.showBanner('Der Weg zum Bergpfad ist offen', 2600, 'big'); },
+  }), 1400);
+}
+function changeArea(to) {
+  if (state.menu) return;
+  state.menu = 'loading';
+  loadingEl.querySelector('b').textContent = to === 'berg' ? 'Der Bergpfad' : 'Das Dojo';
+  loadingEl.classList.remove('hidden');
+  setTimeout(() => {
+    newGame(to === 'berg' ? 'berg' : 'level', { spawnAt: to === 'berg' ? null : { x: 0, z: 23.6, yaw: Math.PI } });
+    saveNow();
+    setTimeout(() => { loadingEl.classList.add('hidden'); state.menu = null; devices.syncPad(); }, 450);
+  }, 650);
 }
 
 function cutScreen(tip) {
@@ -240,9 +348,9 @@ function cutScreen(tip) {
 // ---- loop ------------------------------------------------------------------
 const loop = createLoop({
   step() {
-    if (devices.meta.restart) { devices.meta.restart = false; newGame(); }
+    if (devices.meta.restart) { devices.meta.restart = false; if (!state.menu) newGame(CAMPAIGN.has(state.mode) ? 'continue' : state.mode); }
     if (devices.meta.pause) { devices.meta.pause = false; setPaused(!state.paused); }
-    if (state.paused) return;
+    if (state.paused || state.menu) return;
     devices.meta.dead = state.sim.player.state === 'dead';
     const input = devices.sample(rig.yaw);
     const events = stepSim(state.sim, input);
@@ -299,7 +407,8 @@ const loop = createLoop({
     sparks.update(dt);
     blood.update(dt);
     dojo.update(dt, state.time, playerFig.root.position, camera.getWorldDirection(viewDirTmp));
-    outdoor.update(dt, state.time, playerFig.root.position);
+    if (area === 'dojo') outdoor.update(dt, state.time, playerFig.root.position);
+    if (mountain) mountain.update(dt, state.time, playerFig.root.position);
     screenFx.update(dt, p.stats.vitality / p.stats.maxVitality);
 
     const look = state.paused ? { yaw: 0, pitch: 0 } : devices.look(dt);
@@ -307,7 +416,9 @@ const loop = createLoop({
     const tg = lockedTarget(sim);
     const tv = tg && enemyViews[tg.id];
     if (intro && intro.active) { intro.update(dt); intro.pose(camera, state.time); }
+    else if (cutscene.active) { cutscene.update(dt); cutscene.pose(camera); }
     else rig.update(dt, look, playerFig.root.position, tv ? tv.fig.root.position : null, !!tv, sim.world, Math.min(p.groundY ?? 0, playerFig.root.position.y));
+    hudEl.style.visibility = cutscene.active ? 'hidden' : '';
     renderer.render(scene, camera);
     adaptResolution(dt);
     padMenu.update(dt);
@@ -326,6 +437,7 @@ function pickMood(sim) {
   const p = sim.player, b = sim.boss;
   if (p.state === 'dead') return 'none';
   if (b && b.state === 'dead') return 'none';
+  if (sim.mode === 'berg' || (b && b.state === 'yielded')) return 'explore';
   if (b && (sim.mode !== 'level' ? sim.boss.kind === 'boss' : sim.world.doorSealed)) return b.phase >= 2 ? 'boss2' : 'boss';
   if (sim.mode !== 'level') return 'tension';
   return sim.enemies.some((e) => e.awareness === 'alerted' && e.state !== 'dead' && e.state !== 'dormant') ? 'tension' : 'explore';
@@ -368,6 +480,17 @@ addEventListener('resize', resize);
 resize();
 
 // ---- overlay / pause / pointer lock ----------------------------------------
+// "Fortsetzen" shows where the save stands; it is greyed out until there is anything to continue.
+function hasProgress() { const s = state.save; return !!(s && (s.shrine || s.defeated.length)); }
+function refreshMenu() {
+  const b = document.getElementById('btn-continue');
+  if (!b) return;
+  const s = state.save, sh = s && s.shrine && [...LEVEL.shrines, ...BERG.shrines].find((x) => x.id === s.shrine);
+  b.disabled = !hasProgress();
+  b.querySelector('span').textContent = hasProgress()
+    ? `${sh ? sh.name : 'Der Weg zum Dojo'} · ${s.points} ${s.points === 1 ? 'Punkt' : 'Punkte'}${s.trialDone ? ' · Prüfung bestanden' : ''}${s.arts.whirl || s.arts.cleave ? ' · ' + Object.keys(s.arts).filter((k) => s.arts[k]).map((k) => ART_INFO[k].name).join(', ') : ''}`
+    : 'Noch kein Spielstand: rasten an einem Schrein speichert.';
+}
 const overlay = document.getElementById('overlay');
 const tweakRoot = document.getElementById('tweak');
 createTweakPanel(tweakRoot, () => { configMeta.version++; applyVolumes(); syncVolumeSliders(); });
@@ -391,7 +514,8 @@ function requestLock() {
 overlay.addEventListener('click', (e) => {
   const opp = e.target.closest && e.target.closest('[data-opp]');
   if (e.target.closest && e.target.closest('.easy, .vols')) return; // the checkbox and sliders handle themselves
-  if (opp) newGame(opp.dataset.opp, { fromStart: true });
+  if (opp && opp.disabled) return;
+  if (opp) newGame(opp.dataset.opp);
   state.started = true; requestLock(); setPaused(false);
 });
 canvas.addEventListener('click', () => { if (!state.paused && document.pointerLockElement !== canvas && !state.tweakOpen) requestLock(); });
@@ -407,7 +531,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyH') document.getElementById('help').classList.toggle('hidden');
   if (e.code === 'KeyP') setPaused(!state.paused);
   if (state.paused && e.code === 'KeyE') { const ez = document.getElementById('easy'); ez.checked = !ez.checked; ez.dispatchEvent(new Event('change')); }
-  if (state.paused && ['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(e.code)) newGame({ Digit1: 'level', Digit2: 'boss', Digit3: 'trainee', Digit4: 'spear' }[e.code], { fromStart: true });
+  if (state.paused && ['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(e.code)) newGame({ Digit1: hasProgress() ? 'continue' : 'new', Digit2: 'boss', Digit3: 'trainee', Digit4: 'spear' }[e.code]);
 });
 document.getElementById('easy').addEventListener('change', (e) => {
   state.easy = e.target.checked;
@@ -424,7 +548,10 @@ padMenu = createPadMenu({
   toggleTweak: () => { toggleTweak(); devices.syncPad(); },
   resume: () => { state.started = true; setPaused(false); },
   pause: () => setPaused(true),
+  shrine: shrineMenu,
+  canInteract: () => !!(state.sim && state.sim.nearShrine),
 });
+refreshMenu();
 
 // Music / effects volume sliders in the menu. They edit config.audio through the tweak panel's own
 // input (so the value is saved with the rest of the config and the two stay in step).

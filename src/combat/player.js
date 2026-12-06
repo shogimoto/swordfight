@@ -42,6 +42,8 @@ export function createPlayer(x = 0, z = -5) {
     artName: null,
     artHit: [],
     artReadyAt: { whirl: -1e9, cleave: -1e9 },
+    arts: null, // null = all combat arts available (practice); the campaign sets { whirl, cleave }
+    flasks: config.flask.charges,
   };
 }
 
@@ -155,6 +157,13 @@ function tryArt(sim, p) {
   const f = sim.activeFrame, buf = sim.buffer;
   for (const [btn, name] of [['attack', 'cleave'], ['throw', 'whirl']]) {
     if (!peek(buf, btn, f)) continue;
+    if (p.arts && !p.arts[name]) {
+      // not learned yet: block + attack stays a normal swing, block + throw does nothing
+      sim.events.push({ type: 'artLocked', art: name });
+      if (btn === 'attack') return false;
+      consume(buf, btn, f);
+      return true;
+    }
     if (f < p.artReadyAt[name]) {
       // still cooling down: block + attack is then a normal swing out of the guard; block + throw does nothing
       sim.events.push({ type: 'artNotReady', art: name });
@@ -205,11 +214,23 @@ function tickThrow(sim, p) {
   if (p.throwT >= S.frames) p.throwT = -1;
 }
 
+// Healing flask: drink for config.flask.frames; the health comes back at healAt.
+function tryDrink(sim, p) {
+  if (!consume(sim.buffer, 'heal', sim.activeFrame)) return false;
+  if (p.flasks <= 0) { sim.events.push({ type: 'flaskEmpty' }); return false; }
+  p.flasks--;
+  p.throwT = -1;
+  setState(p, 'drink');
+  sim.events.push({ type: 'drink', left: p.flasks });
+  return true;
+}
+
 // Grounded actions available from neutral-ish states. Returns true if an action started.
 function tryGroundActions(sim, p, mv, { allowDeflect = true } = {}) {
   const f = sim.activeFrame, buf = sim.buffer;
   if (peek(buf, 'attack', f) && canDeathblow(sim, p)) { consume(buf, 'attack', f); startDeathblow(sim, p); return true; }
   if (tryArt(sim, p)) return true;
+  if (tryDrink(sim, p)) return true;
   if (allowDeflect && consume(buf, 'deflect', f)) { startGuard(sim, p); return true; }
   if (consume(buf, 'dodge', f)) { startDodge(sim, p, mv); return true; }
   if (consume(buf, 'jump', f)) { startJump(sim, p); return true; }
@@ -357,6 +378,16 @@ export function updatePlayer(sim, input) {
       if (p.t >= p.stun) { setState(p, 'free'); }
       break;
     }
+    case 'drink': {
+      const F = config.flask;
+      if (p.t === F.healAt) {
+        p.stats.vitality = Math.min(p.stats.maxVitality, p.stats.vitality + F.heal);
+        sim.events.push({ type: 'healed', at: { x: p.pos.x, y: p.pos.y + 1.2, z: p.pos.z } });
+      }
+      faceAndMove(sim, p, mv, c.moveSpeed * F.moveMult);
+      if (p.t >= F.frames) { setState(p, 'free'); tryGroundActions(sim, p, mv); }
+      break;
+    }
     case 'art': {
       const art = c.arts[p.artName];
       const first = art.strikes[0], last = art.strikes[art.strikes.length - 1];
@@ -406,7 +437,7 @@ export function updatePlayer(sim, input) {
 }
 
 export function clearAllBuffered(sim) {
-  for (const a of ['attack', 'deflect', 'dodge', 'jump', 'throw']) clearBuffer(sim.buffer, a);
+  for (const a of ['attack', 'deflect', 'dodge', 'jump', 'throw', 'heal']) clearBuffer(sim.buffer, a);
 }
 
 export { wrapAngle };

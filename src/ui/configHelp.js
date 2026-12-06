@@ -3,6 +3,17 @@
 // "Frames" are simulation frames at 60 per second (6 frames = 0.1 s).
 
 const EXACT = {
+  'flask.charges': 'Healing flasks you carry. Resting at a shrine refills them.',
+  'flask.heal': 'Health one flask restores (max health is player.maxVitality).',
+  'flask.frames': 'Length of drinking in frames. You walk slowly and cannot guard meanwhile.',
+  'flask.healAt': 'Frame of the drink at which the health comes back. A hit before it wastes the flask.',
+  'flask.moveMult': 'Walking speed while drinking, as a fraction of normal.',
+  'progress.bossPoints': 'Points for beating a boss (the master\'s trial counts). Spend them at a shrine on combat arts.',
+  'progress.minibossPoints': 'Points for beating a mini-boss (Shirane Aoi).',
+  'progress.whirlCost': 'Points the Whirlwind costs to learn.',
+  'progress.cleaveCost': 'Points the Cleave costs to learn.',
+  'progress.restRadius': 'How close to a shrine you must stand to rest (F / Y).',
+  'progress.restSafeRange': 'You cannot rest while an alerted enemy is this close (metres).',
   'boss.neverBlocks': '1 = this enemy cannot guard (the dog): every hit and star that reaches it lands.',
   'boss.barkRadius': 'The dog barks as soon as it is alerted: every enemy within this many metres is alerted too (a guard only shouts to stealth.shoutRadius).',
   'shuriken.ammo': 'How many shuriken you carry. Stuck ones can be picked up again; the shrine refills you to this.',
@@ -143,7 +154,6 @@ const EXACT = {
   'stealth.behindAngle': 'A suspicious enemy can be stealth-killed only from outside this frontal angle.',
   'stealth.plungeRange': 'Horizontal reach of a plunging deathblow from above.',
   'stealth.plungeHeight': 'How far above him you must be for a plunging deathblow.',
-  'stealth.checkpointRadius': 'How close you must walk to the shrine to rest there (checkpoint + full heal).',
   'audio.musicVolume': 'Music volume (0 = off, 1 = full). Same as the menu slider.',
   'audio.sfxVolume': 'Sound-effects volume (0 = off, 1 = full). Same as the menu slider.',
   'audio.crossfadeSeconds': 'How long the music takes to blend between moods (exploring, alerted guards, boss).',

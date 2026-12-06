@@ -154,7 +154,7 @@ export function updateBoss(sim) { updateEnemy(sim, sim.boss); }
 
 export function updateEnemy(sim, b) {
   const p = sim.player;
-  if (b.state === 'dead') return;
+  if (b.state === 'dead' || b.state === 'yielded') return; // yielded: the master, trial over
   const c = b.cfg, ai = c.ai;
   const d = dist2D(b.pos, p.pos);
 
@@ -267,10 +267,18 @@ export function updateEnemy(sim, b) {
       if (b.t >= b.stun) {
         b.deathblows++;
         if (b.deathblows >= c.deathblowsToKill) {
-          setState(b, 'dead');
           b.moveName = null;
-          if (b.kind === 'boss' || sim.mode !== 'level') sim.events.push({ type: 'bossDefeated' }); // any duel opponent ends the duel
-          else sim.events.push({ type: 'enemyKilled', id: b.id, kind: b.kind });
+          if (sim.mode === 'level' && b.rank === 'boss') {
+            // the master's trial: he yields instead of dying, and the way on opens
+            setState(b, 'yielded');
+            b.perceptive = false; b.awareness = 'unaware'; b.meter = 0;
+            sim.trialDone = true;
+            sim.events.push({ type: 'trialPassed', id: b.id, key: b.key, rank: b.rank, kind: b.kind });
+          } else {
+            setState(b, 'dead');
+            if (b.kind === 'boss' || sim.mode !== 'level') sim.events.push({ type: 'bossDefeated' }); // any duel opponent ends the duel
+            else sim.events.push({ type: 'enemyKilled', id: b.id, kind: b.kind, key: b.key, rank: b.rank });
+          }
         } else {
           b.phase++;
           const next = b.opponent + b.phase;

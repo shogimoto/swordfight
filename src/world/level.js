@@ -33,7 +33,15 @@ export const LEVEL = {
   bridgeHalf: 1.6,
   spawn: { z: -152, yaw: 0 },
   tower: { x: -18, z: -55, half: 1.8, height: 4.2, ramp: { x: -18, half: 0.75, z0: -62.5, z1: -56.8 } },
-  shrine: { id: 'shrine', x: 20, z: -64 },
+  // Shrines: rest (F / Y) to heal, refill flasks and stars, reset the normal enemies and save. The
+  // tablet text is shown in the shrine menu. x/z is where you stand; the shrine itself is 1.2 m north.
+  shrines: [
+    { id: 'hang', name: 'Schrein am Hang', x: -3.4, z: -146, text: 'Die Männer des Burgherrn Kagehara haben das Tal besetzt. Hinter ihren Wachen liegt das Dojo deines Meisters. Er hat nach dir geschickt. Geh leise, Schüler, und kämpfe nur, wenn du musst.' },
+    { id: 'vorhof', name: 'Schrein im Vorhof', x: 20, z: -64, text: 'Kageharas Wachen kennen keinen Fremden. Der Meister hat dich gelehrt: Wer pariert, muss nicht fliehen. Wer die Haltung des Gegners bricht, beendet den Kampf mit einem Hieb.' },
+    { id: 'innenhof', name: 'Schrein im Innenhof', x: -22, z: -24, text: 'Hinter der Tür wartet der Meister. Er wird dich nicht schonen: Wer an ihm nicht vorbeikommt, kommt an Kagehara nicht vorbei. Dies ist deine Prüfung.' },
+  ],
+  // Leaving the area: walk into the zone once its condition holds (trial = the master's trial passed).
+  exits: [{ to: 'berg', x0: -1.6, z0: 25.2, x1: 1.6, z1: 27.2, needs: 'trial', label: 'Zum Bergpfad' }],
   grass: [
     // [x, z, radius] tall grass patches you can hide in when crouched
     [6, -92, 6], [-10, -126, 7], [10, -142, 6], [-20, -100, 5], [18, -118, 5], [-6, -84, 4.5],
@@ -45,8 +53,8 @@ export const LEVEL = {
     { kind: 'guard', x: -24, z: -55, yaw: Math.PI / 2, patrol: [[-24, -55], [-10, -55]] }, // walks under the watchtower
     { kind: 'guard', x: 20, z: -44, yaw: Math.PI, patrol: [[20, -44], [20, -60], [8, -60]] },
     { kind: 'guard', x: 0, z: -37, yaw: Math.PI, patrol: [[0, -37]] }, // watches the inner gate
-    { kind: 'spear', x: 0, z: -22, yaw: Math.PI, patrol: [[0, -22]] }, // the courtyard guardian, before the dojo
-    { kind: 'boss', x: 0, z: 3, yaw: Math.PI, patrol: [[0, 3]], dormant: true }, // waits in the dojo
+    { kind: 'spear', x: 0, z: -22, yaw: Math.PI, patrol: [[0, -22]], rank: 'miniboss' }, // the courtyard guardian, before the dojo
+    { kind: 'boss', x: 0, z: 3, yaw: Math.PI, patrol: [[0, 3]], dormant: true, rank: 'boss' }, // the master waits in the dojo: the trial
     { kind: 'archer', x: -18, z: -55, y: 4.2, yaw: 1.75, patrol: [[-18, -55]] }, // on the watchtower, watching the gate and the courtyard
     { kind: 'shield', x: 0, z: -14.4, yaw: Math.PI, patrol: [[0, -14.4]] }, // the last guard: before the dojo door
     { kind: 'guard', x: 1.2, z: -76, yaw: Math.PI, patrol: [[1.2, -76], [-1.2, -76]] }, // the gatekeeper, outside the outer gate
@@ -112,6 +120,7 @@ export function groundAt(x, z, y = 0, plats = null) {
 // ---- world collision data for a mode ----------------------------------------------
 // boxes: axis-aligned blockers {x0,z0,x1,z1,tag}; circles: {x,z,r}.
 export function buildWorld(mode = 'duel') {
+  if (mode === 'berg') return buildBergWorld();
   const A = config.arena;
   const [rx0, rz0, rx1, rz1] = A.room;
   const [gx0, , gx1, gz1] = A.garden;
@@ -157,12 +166,36 @@ export function buildWorld(mode = 'duel') {
     // watchtower legs + the shrine
     const T = L.tower;
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) circles.push({ x: T.x + sx * (T.half - 0.2), z: T.z + sz * (T.half - 0.2), r: 0.22 });
-    circles.push({ x: L.shrine.x, z: L.shrine.z + 1.2, r: 0.9 });
+    for (const s of L.shrines) circles.push({ x: s.x, z: s.z + 1.2, r: 0.9 });
     for (const [x, z, r] of L.rocks) circles.push({ x, z, r });
     for (const [x, z, r] of L.trees) circles.push({ x, z, r });
   }
   return { mode, bounds, boxes, circles, plats: level ? platforms() : [], grass: level ? LEVEL.grass : [], wallBroken: false, doorSealed: false };
 }
+
+// ---- the mountain path (placeholder for milestone 6) -------------------------------------------
+// A narrow flat path between cliffs, heading north. Ground is y = 0 (like the duel arena).
+export const BERG = {
+  bounds: [-5, -3, 5, 62],
+  spawn: { x: 0, z: 0.5, yaw: 0 },
+  shrines: [
+    { id: 'berg', name: 'Schrein am Bergpfad', x: 2.4, z: 8, text: 'Der Pfad führt hinauf zum Bergtempel, wo Kagehara seine Krieger sammelt. Der Meister hat dich losgeschickt; zurück kannst du jederzeit. Hier endet der Weg vorerst: Fortsetzung in Meilenstein 6.' },
+  ],
+  exits: [{ to: 'dojo', x0: -2, z0: -3, x1: 2, z1: -1.6, needs: null, label: 'Zurück zum Dojo' }],
+  rocks: [[-3.2, 16, 1.1], [3.4, 24, 1.3], [-3.6, 33, 1.2], [3.0, 44, 1.0], [-2.8, 52, 1.4]],
+};
+function buildBergWorld() {
+  const B = BERG, boxes = [], circles = [];
+  const [x0, z0, x1, z1] = B.bounds;
+  boxes.push({ x0: x0 - 1, z0, x1: x0, z1, tag: 'cliff' }, { x0: x1, z0, x1: x1 + 1, z1, tag: 'cliff' });
+  boxes.push({ x0, z0: z1, x1, z1: z1 + 1, tag: 'cliff' }); // a rockfall closes the path for now
+  for (const [x, z, r] of B.rocks) circles.push({ x, z, r });
+  for (const s of B.shrines) circles.push({ x: s.x, z: s.z + 1.2, r: 0.9 });
+  return { mode: 'berg', bounds: B.bounds.slice(), boxes, circles, plats: [], grass: [], wallBroken: false, doorSealed: false };
+}
+
+// Shrines and exits of the area a sim mode plays in (none in the practice duels).
+export function areaOf(mode) { return mode === 'level' ? LEVEL : mode === 'berg' ? BERG : null; }
 
 export function inGrass(world, x, z) {
   for (const [gx, gz, r] of world.grass) if ((x - gx) ** 2 + (z - gz) ** 2 < r * r) return true;

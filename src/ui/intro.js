@@ -12,9 +12,9 @@ import { LEVEL, bridgeX, terrainHeight } from '../world/level.js';
 
 const LINES = [
   // [start, end] as fractions of the flight, then the text
-  [0.04, 0.27, 'A moonlit path climbs toward the old mountain dojo.'],
-  [0.32, 0.55, 'Guards keep the gate. Move unseen, or cut your way through.'],
-  [0.60, 0.83, 'Within, the master waits. Read his blade. Deflect. Strike true.'],
+  [0.04, 0.27, 'Burgherr Kagehara hat das Tal besetzt. Ein Pfad im Mondlicht führt hinauf zum alten Dojo.'],
+  [0.32, 0.55, 'Seine Wachen halten das Tor. Geh ungesehen, oder kämpfe dich durch.'],
+  [0.60, 0.83, 'Drinnen wartet dein Meister mit einer letzten Prüfung. Lies seine Klinge. Pariere. Triff.'],
 ];
 
 export function createIntro({ root, onStart, onDone }) {
@@ -34,9 +34,9 @@ export function createIntro({ root, onStart, onDone }) {
 
   root.innerHTML = `
     <div class="bars"></div>
-    <div class="title"><h1>道場</h1><h2>Dojo</h2><p class="press">press any key · click · or a gamepad button</p></div>
+    <div class="title"><h1>道場</h1><h2>Dojo</h2><p class="press">beliebige Taste · Klick · oder ein Gamepad-Knopf</p></div>
     <div class="line"></div>
-    <p class="skip">any key / button to skip</p>
+    <p class="skip">beliebige Taste / Knopf: überspringen</p>
     <div class="fade"></div>`;
   const titleEl = root.querySelector('.title'), lineEl = root.querySelector('.line'), skipEl = root.querySelector('.skip'), fadeEl = root.querySelector('.fade');
 

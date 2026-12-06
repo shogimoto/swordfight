@@ -191,7 +191,7 @@ const focusedOpp = await page.evaluate(() => document.querySelector('.pad-focus'
 await press(0); // A
 await page.waitForTimeout(200);
 const menuRes = await page.evaluate(() => ({ paused: window.__dojo.game.paused, mode: window.__dojo.game.mode }));
-!menuRes.paused && menuRes.mode === focusedOpp ? ok(`gamepad: D-pad + A pick a mode in the menu (${menuRes.mode})`) : fail('gamepad menu pick', JSON.stringify({ focusedOpp, ...menuRes }));
+!menuRes.paused && menuRes.mode === ({ new: 'level', continue: 'level' }[focusedOpp] || focusedOpp) ? ok(`gamepad: D-pad + A pick a mode in the menu (${menuRes.mode})`) : fail('gamepad menu pick', JSON.stringify({ focusedOpp, ...menuRes }));
 const jumpedFromMenuA = await page.evaluate(() => window.__dojo.game.sim.player.state === 'air');
 !jumpedFromMenuA ? ok('gamepad: the menu A press does not leak into the game') : fail('menu A leak', 'player jumped');
 await press(9); // Start pauses
@@ -337,6 +337,53 @@ cam.py > 4 && cam.y < 6.7 && cam.y > 4.6 && cam.d > 0.5 ? ok(`camera on the watc
   await page.waitForTimeout(300);
   const l0 = await legs(); await page.waitForTimeout(600); const l1 = await legs();
   l0 === l1 ? ok('fallen enemies lie still (legs do not move)') : fail('corpse legs', l0 + ' vs ' + l1);
+}
+
+// --- campaign: beat a mini-boss, rest, learn a combat art, close, continue, change area ----------
+{
+  await page.goto(pathToFileURL(file).href + '?defaults&mode=level&autostart&nointro');
+  await page.waitForFunction(() => window.__dojo && window.__dojo.game && window.__dojo.game.sim, null, { timeout: 15000 });
+  await page.evaluate(() => { localStorage.removeItem('dojo-save'); });
+  await page.goto(pathToFileURL(file).href + '?defaults&mode=level&autostart&nointro');
+  await page.waitForFunction(() => window.__dojo && window.__dojo.game && window.__dojo.game.sim, null, { timeout: 15000 });
+  const tick = (n = 3) => page.waitForFunction((t0) => window.__dojo.game.sim.frame > t0, 0).then(() => page.evaluate((n) => new Promise((r) => { const f0 = window.__dojo.game.sim.frame; const w = () => (window.__dojo.game.sim.frame >= f0 + n ? r() : requestAnimationFrame(w)); w(); }), n));
+  // Shirane Aoi falls (her last deathblow ends)
+  await page.evaluate(() => { const s = window.__dojo.game.sim; for (const e of s.enemies) e.perceptive = false; const sp = s.enemies.find((e) => e.kind === 'spear'); sp.deathblows = sp.cfg.deathblowsToKill - 1; sp.state = 'deathblown'; sp.t = 0; sp.stun = 1; });
+  await tick(4);
+  const afterKill = await page.evaluate(() => JSON.parse(localStorage.getItem('dojo-save') || 'null'));
+  // rest at the courtyard shrine (F), learn the Whirlwind in the shrine menu
+  await page.evaluate(() => { const p = window.__dojo.game.sim.player; p.pos.x = p.prev.x = 20; p.pos.z = p.prev.z = -64.6; });
+  await page.waitForFunction(() => window.__dojo.game.sim.player.state === 'free', null, { timeout: 5000 }).catch(() => {}); // landed
+  await page.keyboard.press('KeyF');
+  await page.waitForFunction(() => window.__dojo.shrineMenu.isOpen, null, { timeout: 5000 }).catch(() => {});
+  const menuOpen = await page.evaluate(() => window.__dojo.shrineMenu.isOpen);
+  await page.screenshot({ path: 'test-results/shrine-menu.png' });
+  await page.click('#shrine [data-learn="whirl"]').catch(() => {});
+  const learned = await page.evaluate(() => ({ save: JSON.parse(localStorage.getItem('dojo-save') || 'null'), arts: window.__dojo.game.sim.player.arts }));
+  await page.click('#shrine [data-close]').catch(() => {});
+  // "close the game": a fresh page load, then Fortsetzen in the main menu
+  await page.goto(pathToFileURL(file).href + '?defaults&nointro');
+  await page.waitForFunction(() => window.__dojo && window.__dojo.game && window.__dojo.game.sim, null, { timeout: 15000 });
+  const contBtn = await page.evaluate(() => { const b = document.getElementById('btn-continue'); return { disabled: b.disabled, text: b.textContent }; });
+  await page.click('#btn-continue');
+  await page.waitForTimeout(300);
+  const resumed = await page.evaluate(() => { const s = window.__dojo.game.sim, p = s.player; return { mode: s.mode, x: p.pos.x, z: p.pos.z, whirl: p.arts && p.arts.whirl, spear: s.enemies.find((e) => e.kind === 'spear').state, paused: window.__dojo.game.paused }; });
+  const good = afterKill && afterKill.points === 1 && afterKill.defeated.includes('dojo:3') && menuOpen
+    && learned.save.arts.whirl && learned.save.points === 0 && learned.save.shrine === 'vorhof' && learned.arts.whirl
+    && !contBtn.disabled && /Vorhof/.test(contBtn.text) && resumed.mode === 'level' && Math.hypot(resumed.x - 20, resumed.z + 65.2) < 1.5 && resumed.whirl && resumed.spear === 'dead' && !resumed.paused;
+  good ? ok('campaign: beat Shirane Aoi (+1), rest at a shrine, learn the Whirlwind, reload, Fortsetzen at that shrine') : fail('campaign save / continue', JSON.stringify({ afterKill, menuOpen, learned, contBtn, resumed }));
+  // the gate behind the garden: loading screen, the mountain path, and back
+  await page.evaluate(() => { const s = window.__dojo.game.sim; s.trialDone = true; s.world.wallBroken = true; const p = s.player; p.pos.x = p.prev.x = 0; p.pos.z = p.prev.z = 25.8; });
+  await page.waitForFunction(() => window.__dojo.game.sim.mode === 'berg', null, { timeout: 8000 }).catch(() => {});
+  await page.waitForFunction(() => !window.__dojo.game.menu, null, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: 'test-results/berg.png' });
+  const berg = await page.evaluate(() => ({ mode: window.__dojo.game.sim.mode, bg: window.__dojo.scene.background.getHexString() }));
+  await page.evaluate(() => { const p = window.__dojo.game.sim.player; p.pos.x = p.prev.x = 0; p.pos.z = p.prev.z = -2.2; });
+  await page.waitForFunction(() => window.__dojo.game.sim.mode === 'level', null, { timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(900);
+  const back = await page.evaluate(() => { const p = window.__dojo.game.sim.player; return { mode: window.__dojo.game.sim.mode, z: p.pos.z }; });
+  berg.mode === 'berg' && back.mode === 'level' && back.z > 20 ? ok('area change: the garden gate loads the mountain path, its gate leads back') : fail('area change', JSON.stringify({ berg, back }));
 }
 
 // --- errors & network --------------------------------------------------------

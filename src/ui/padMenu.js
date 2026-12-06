@@ -8,16 +8,18 @@
 const BTN = { a: 0, b: 1, x: 2, y: 3, back: 8, start: 9, up: 12, down: 13, left: 14, right: 15 };
 const REPEAT_DELAY = 0.35, REPEAT_EVERY = 0.11;
 
-export function createPadMenu({ devices, overlay, tweakRoot, isPaused, isTweakOpen, toggleTweak, resume, pause }) {
+// shrine: { isOpen(), root, close() } for the shrine menu; canInteract(): Y rests at a shrine instead
+// of opening the tweak panel.
+export function createPadMenu({ devices, overlay, tweakRoot, isPaused, isTweakOpen, toggleTweak, resume, pause, shrine = null, canInteract = () => false }) {
   let prev = [];
   let focused = null;
   const held = { dir: null, t: 0, next: 0 };
 
   const visible = (el) => el && el.offsetParent !== null && el.getClientRects().length > 0;
   function items(scope) {
-    const sel = scope === 'tweak' ? 'summary, input, button' : '[data-opp], .easy, .vol input, #resume';
-    const root = scope === 'tweak' ? tweakRoot : overlay;
-    return [...root.querySelectorAll(sel)].filter((el) => visible(el) && !(el.tagName === 'INPUT' && el.closest('details') && !el.closest('details').open));
+    const sel = scope === 'tweak' ? 'summary, input, button' : scope === 'shrine' ? 'button' : '[data-opp], .easy, .vol input, #resume';
+    const root = scope === 'tweak' ? tweakRoot : scope === 'shrine' ? shrine.root : overlay;
+    return [...root.querySelectorAll(sel)].filter((el) => visible(el) && !el.disabled && !(el.tagName === 'INPUT' && el.closest('details') && !el.closest('details').open));
   }
   function setFocus(el) {
     if (focused) focused.classList.remove('pad-focus');
@@ -58,6 +60,7 @@ export function createPadMenu({ devices, overlay, tweakRoot, isPaused, isTweakOp
   }
   function activate(scope) {
     if (!focused) { if (scope === 'overlay') resume(); return; }
+    if (scope === 'shrine') { focused.click(); setFocus(null); return; } // the menu re-renders
     if (scope === 'tweak') {
       if (focused.tagName === 'SUMMARY') focused.parentElement.open = !focused.parentElement.open;
       else if (focused.tagName === 'BUTTON') focused.click();
@@ -73,18 +76,18 @@ export function createPadMenu({ devices, overlay, tweakRoot, isPaused, isTweakOp
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
       let pad = null;
       for (const p of pads) if (p && p.connected) { pad = p; break; }
-      const scope = isTweakOpen() ? 'tweak' : isPaused() ? 'overlay' : null;
+      const scope = isTweakOpen() ? 'tweak' : shrine && shrine.isOpen ? 'shrine' : isPaused() ? 'overlay' : null;
       devices.meta.menuCapture = !!scope && (scope === 'overlay' || devices.meta.usingPad);
       if (!pad) { prev = []; return; }
       const b = pad.buttons.map((x) => !!x && x.pressed);
       const last = prev;
       const edge = (i) => b[i] && !last[i];
       prev = b;
-      if (edge(BTN.y) && (scope || devices.meta.usingPad)) { toggleTweak(); setFocus(null); return; }
+      if (edge(BTN.y) && scope !== 'shrine' && (scope || devices.meta.usingPad) && !(scope === null && canInteract())) { toggleTweak(); setFocus(null); return; }
       if (!scope) { if (focused) setFocus(null); if (edge(BTN.start)) pause(); return; }
       devices.meta.usingPad = devices.meta.usingPad || b.some(Boolean);
       if (edge(BTN.start) && scope === 'overlay') { resume(); setFocus(null); return; }
-      if (edge(BTN.b)) { if (scope === 'tweak') { toggleTweak(); setFocus(null); } else resume(); return; }
+      if (edge(BTN.b)) { if (scope === 'tweak') { toggleTweak(); setFocus(null); } else if (scope === 'shrine') { shrine.close(); setFocus(null); } else resume(); return; }
       if (edge(BTN.a)) { activate(scope); return; }
       // directions (D-pad or left stick) with hold-to-repeat
       const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;

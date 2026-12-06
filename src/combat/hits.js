@@ -134,7 +134,7 @@ export function resolvePlayerAttack(sim) {
   if (p.t < a.startup || p.t >= a.startup + a.active) return;
   let hitAny = false;
   for (const b of sim.enemies) {
-    if (b.state === 'broken' || b.state === 'deathblown' || b.state === 'dead') continue;
+    if (b.state === 'broken' || b.state === 'deathblown' || b.state === 'dead' || b.state === 'yielded') continue;
     if (Math.abs(b.pos.y - p.pos.y) > 1.5) continue;
     if (!inSector(p, b, a.range, a.arc, b.cfg.radius)) continue;
     hitAny = true;
@@ -154,7 +154,7 @@ function resolveArt(sim, p) {
     const a = { ...st, art: p.artName, blockPostureMult: art.blockPostureMult };
     for (const b of sim.enemies) {
       if (p.state !== 'art') return; // knocked out of it (a shield bash)
-      if (hit.includes(b.id) || b.state === 'broken' || b.state === 'deathblown' || b.state === 'dead') continue;
+      if (hit.includes(b.id) || b.state === 'broken' || b.state === 'deathblown' || b.state === 'dead' || b.state === 'yielded') continue;
       if (Math.abs(b.pos.y - p.pos.y) > 1.5) continue;
       if (!inSector(p, b, st.range, st.arc, b.cfg.radius)) continue;
       hit.push(b.id);
@@ -240,7 +240,7 @@ function cleanHit(sim, p, b, a) {
 const FLINCHABLE = new Set(['idle', 'approach', 'strafe', 'rest', 'block', 'aim', 'patrol', 'investigate', 'search', 'hitstun']);
 export function shurikenHitsEnemy(sim, b, s) {
   const S = config.shuriken, at = { x: s.x, y: s.y, z: s.z };
-  if (b.state === 'broken' || b.state === 'deathblown' || b.state === 'dormant') { sim.events.push({ type: 'shurikenBlocked', id: b.id, at }); return; }
+  if (b.state === 'broken' || b.state === 'deathblown' || b.state === 'dormant' || b.state === 'yielded') { sim.events.push({ type: 'shurikenBlocked', id: b.id, at }); return; }
   const from = { pos: { x: s.ox, z: s.oz } };
   const unaware = b.awareness !== 'alerted';
   if (unaware) alert(sim, b);
@@ -277,7 +277,8 @@ export function performJumpKick(sim, b = sim.boss) {
 export function performDeathblow(sim, b = sim.boss) {
   setBossState(b, 'deathblown', config.player.deathblow.frames);
   hitstop(sim, config.combat.hitstop.deathblow);
-  sim.events.push({ type: 'deathblow', id: b.id, kind: b.kind, at: midpoint(b, b, 1.3), shake: config.combat.shake.deathblow });
+  const trial = sim.mode === 'level' && b.rank === 'boss' && b.deathblows + 1 >= b.cfg.deathblowsToKill; // the master's last: no blood
+  sim.events.push({ type: 'deathblow', id: b.id, kind: b.kind, trial, at: midpoint(b, b, 1.3), shake: config.combat.shake.deathblow });
 }
 
 // Stealth deathblow (from behind, or plunging from above): costs him one deathblow.
