@@ -131,7 +131,7 @@ export function createHud(root) {
         let phase = '';
         if (m) phase = b.t < m.startup ? `startup ${b.t}/${m.startup}` : b.t < m.startup + m.active ? `ACTIVE ${b.t - m.startup + 1}/${m.active}` : `recovery ${b.t - m.startup - m.active}/${m.recovery}`;
         el.frames.textContent =
-          `frame ${sim.frame}  active ${sim.activeFrame}  hitstop ${sim.hitstop}\n` +
+          `frame ${sim.frame}  active ${sim.activeFrame}  hitstop ${sim.hitstop}  ${Math.round(window.__dojo?.fps || 0)} fps\n` +
           `PLAYER ${p.state} t=${p.t}${p.state === 'guard' ? `  guardT=${p.guardT} perfect<${p.perfectWindowNow}${p.guardT < p.perfectWindowNow ? '  ◆PERFECT' : ''}` : ''}\n` +
           `  vit ${p.stats.vitality.toFixed(0)}  posture ${p.stats.posture.toFixed(1)}/${p.stats.maxPosture}\n` +
           `BOSS ${b.state}${b.moveName ? ' ' + b.moveName + ' ' + phase : ''}  t=${b.t}\n` +

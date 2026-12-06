@@ -179,6 +179,11 @@ export const config = {
     gardenRocks: [[-9, 18, 1.3], [10, 20, 1.6], [4, 24, 1.0], [-3, 22.5, 0.7]],
   },
 
+  render: {
+    maxPixelRatio: 2,   // cap on device pixel ratio (sharpness vs. GPU cost)
+    minPixelRatio: 1,   // adaptive resolution never drops below this
+    adaptive: true,     // lower the resolution when the frame rate drops under ~55 fps, raise it again when there's headroom
+  },
   camera: {
     distance: 4.2,
     height: 1.7,

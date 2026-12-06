@@ -27,7 +27,8 @@ if (!params.has('defaults')) loadOverrides();
 
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+let pixelRatio = Math.min(devicePixelRatio, config.render.maxPixelRatio);
+renderer.setPixelRatio(pixelRatio);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -189,6 +190,7 @@ const loop = createLoop({
     const tv = tg && enemyViews[tg.id];
     rig.update(dt, look, playerFig.root.position, tv ? tv.fig.root.position : null, !!tv, sim.world);
     renderer.render(scene, camera);
+    adaptResolution(dt);
     hud.update(sim, project, state.showFrames);
   },
 });
@@ -197,6 +199,28 @@ const proj = new THREE.Vector3();
 function project(x, y, z) {
   proj.set(x, y, z).project(camera);
   return { x: (proj.x * 0.5 + 0.5) * innerWidth, y: (-proj.y * 0.5 + 0.5) * innerHeight, visible: proj.z < 1 && proj.z > -1 };
+}
+
+// Adaptive resolution: frame time is smoothed; when it stays under ~50 fps the pixel ratio steps
+// down by 0.25 (every 2 s). After 20 s at a steady ~60 fps it tries one step up again; if that step
+// drops the rate again, it stays at the lower setting for the session.
+const perf = { ema: 1 / 60, t: 0, fps: 60, good: 0, triedUp: false, locked: false };
+function adaptResolution(dt) {
+  if (!(dt > 0) || dt > 0.25) return;
+  perf.ema += (dt - perf.ema) * 0.05;
+  perf.fps = 1 / perf.ema;
+  window.__dojo.fps = perf.fps;
+  perf.t += dt;
+  if (perf.t < 2) return;
+  const R = config.render, maxR = Math.min(devicePixelRatio, R.maxPixelRatio);
+  perf.good = perf.fps >= 57 ? perf.good + perf.t : 0;
+  perf.t = 0;
+  let next = pixelRatio;
+  if (!R.adaptive) next = maxR;
+  else if (perf.fps < 50 && pixelRatio > R.minPixelRatio) { next = Math.max(R.minPixelRatio, pixelRatio - 0.25); if (perf.triedUp) perf.locked = true; perf.triedUp = false; }
+  else if (!perf.locked && perf.good >= 20 && pixelRatio < maxR) { next = Math.min(maxR, pixelRatio + 0.25); perf.triedUp = true; perf.good = 0; }
+  next = Math.min(next, maxR);
+  if (next !== pixelRatio) { pixelRatio = next; renderer.setPixelRatio(pixelRatio); resize(); }
 }
 
 function resize() {
