@@ -186,6 +186,15 @@ export const config = {
     gardenRocks: [[-9, 18, 1.3], [10, 20, 1.6], [4, 24, 1.0], [-3, 22.5, 0.7]],
   },
 
+  audio: {
+    musicVolume: 0.7, // 0..1, also on the menu slider
+    sfxVolume: 0.9,   // 0..1, also on the menu slider
+    crossfadeSeconds: 2.0, // music fades between explore / tension / boss over this long
+  },
+  intro: {
+    enabled: 1,       // 1 = title card + camera flight over the level before the menu (skip with any key/button)
+    seconds: 22,      // length of the flight
+  },
   // Presentation only (seconds, not frames): never changes timing or the simulation.
   fx: {
     hitVignette: { intensity: 0.9, duration: 0.5, pulses: 2 }, // red screen edge when you are hit

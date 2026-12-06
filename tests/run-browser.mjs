@@ -30,7 +30,7 @@ page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('request', (r) => { if (!r.url().startsWith('file:') && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) external.push(r.url()); });
 
-await page.goto(pathToFileURL(file).href + '?defaults&mode=boss');
+await page.goto(pathToFileURL(file).href + '?defaults&mode=boss&nointro');
 await page.waitForFunction(() => window.__dojo && window.__dojo.game, null, { timeout: 15000 });
 
 // --- replay scenarios inside the page ---------------------------------------
@@ -153,7 +153,7 @@ const glyphFont = await page.evaluate(async () => {
 glyphFont.faces.includes('loaded') && glyphFont.a !== glyphFont.b ? ok('inlined glyph font loads and draws 死 / 危') : fail('glyph font', JSON.stringify(glyphFont));
 
 // --- gamepad drives the menus (fresh page, start overlay showing) ------------------
-await page.goto(pathToFileURL(file).href + '?defaults');
+await page.goto(pathToFileURL(file).href + '?defaults&nointro');
 await page.waitForFunction(() => window.__dojo && window.__dojo.game && window.__dojo.game.sim, null, { timeout: 15000 });
 await page.evaluate(() => {
   const pad = { connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
@@ -211,6 +211,61 @@ for (let i = 0; i < 20 && !(await page.evaluate(() => window.__dojo.game.counts.
 await page.waitForTimeout(300);
 const fb = await page.evaluate(() => ({ hits: window.__dojo.game.counts.bossHit || 0, flash: window.__maxE }));
 fb.hits > 0 && fb.flash > 0.3 ? ok(`hit feedback: enemy flashes white on a clean hit (peak ${fb.flash.toFixed(2)})`) : fail('hit flash', JSON.stringify(fb));
+
+// --- intro: title card, any key starts the flight (and the music), any key skips to the menu ---
+await page.goto(pathToFileURL(file).href + '?defaults&mode=level');
+await page.waitForFunction(() => window.__dojo && window.__dojo.intro && window.__dojo.game.time > 0.2, null, { timeout: 15000 });
+const i0 = await page.evaluate(() => ({ intro: !document.getElementById('intro').classList.contains('hidden'), menu: !document.getElementById('overlay').classList.contains('hidden'), phase: window.__dojo.intro.phase, mood: window.__dojo.music.mood }));
+await page.keyboard.press('Space');
+const camZ0 = await page.evaluate(() => window.__dojo.camera.position.z);
+const tI = await page.evaluate(() => window.__dojo.game.time);
+await page.waitForFunction((t) => window.__dojo.game.time > t + 1.5, tI, { timeout: 20000 }).catch(() => {});
+const i1 = await page.evaluate((z0) => ({ phase: window.__dojo.intro.phase, moved: window.__dojo.camera.position.z - z0, audio: !!window.__dojo.music && window.__dojo.music.mood }), camZ0);
+await page.keyboard.press('Space');
+await page.waitForFunction(() => !window.__dojo.intro.active, null, { timeout: 10000 }).catch(() => {});
+const i2 = await page.evaluate(() => ({ active: window.__dojo.intro.active, menu: !document.getElementById('overlay').classList.contains('hidden'), paused: window.__dojo.game.paused }));
+i0.intro && !i0.menu && i0.phase === 'title' && i0.mood === 'title' && i1.phase === 'flight' && i1.moved > 0.5 && !i2.active && i2.menu && i2.paused
+  ? ok(`intro: title card, key starts the camera flight (moved ${i1.moved.toFixed(1)} m), key skips to the menu`)
+  : fail('intro', JSON.stringify({ i0, i1, i2 }));
+
+// --- menu volume sliders write config.audio (through the tweak panel, so it is saved) ---------
+const vol = await page.evaluate(() => {
+  const el = document.getElementById('vol-music');
+  el.value = '0.3'; el.dispatchEvent(new Event('input', { bubbles: true }));
+  const tw = document.querySelector('#tweak input[data-p="audio.musicVolume"]');
+  return { tweak: tw && tw.value, label: el.nextElementSibling.textContent };
+});
+// the gamepad nudges a focused slider with right
+await page.evaluate(() => {
+  const pad = { connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+  window.__fakePad = pad; navigator.getGamepads = () => [pad];
+});
+await press(13); // first press focuses an item
+for (let i = 0; i < 6 && (await page.evaluate(() => document.querySelector('.pad-focus')?.id)) !== 'vol-music'; i++) await press(13);
+await press(15);
+const volPad = await page.evaluate(() => ({ focus: document.querySelector('.pad-focus')?.id, tweak: document.querySelector('#tweak input[data-p="audio.musicVolume"]').value }));
+await page.evaluate(() => { navigator.getGamepads = () => []; });
+vol.tweak === '0.3' && vol.label === '30%' && volPad.focus === 'vol-music' && +volPad.tweak > 0.3
+  ? ok('menu: volume sliders set config.audio (mouse and gamepad left / right)')
+  : fail('volume sliders', JSON.stringify({ vol, volPad }));
+await page.evaluate(() => localStorage.clear());
+
+// --- music follows the game: explore -> tension (alerted) -> boss -> boss2 -> silence on death ----
+await page.goto(pathToFileURL(file).href + '?defaults&mode=level&autostart');
+await page.waitForFunction(() => window.__dojo && window.__dojo.game.sim && window.__dojo.game.sim.frame > 5, null, { timeout: 15000 });
+const moodAfter = async (fn) => {
+  await page.evaluate(fn);
+  const t = await page.evaluate(() => window.__dojo.game.time);
+  await page.waitForFunction((t) => window.__dojo.game.time > t + 0.05, t, { timeout: 5000 }).catch(() => {});
+  return page.evaluate(() => window.__dojo.music.mood);
+};
+const moods = [];
+moods.push(await moodAfter(() => {}));
+moods.push(await moodAfter(() => { const e = window.__dojo.game.sim.enemies[0]; e.awareness = 'alerted'; }));
+moods.push(await moodAfter(() => { const s = window.__dojo.game.sim; s.enemies[0].awareness = 'unaware'; s.world.doorSealed = true; }));
+moods.push(await moodAfter(() => { window.__dojo.game.sim.boss.phase = 2; }));
+moods.push(await moodAfter(() => { window.__dojo.game.sim.player.state = 'dead'; }));
+moods.join() === 'explore,tension,boss,boss2,none' ? ok(`music moods follow the game (${moods.join(' → ')})`) : fail('music moods', moods.join());
 
 // --- errors & network --------------------------------------------------------
 external.length === 0 ? ok('no external requests') : fail('no external requests', external.join(', '));

@@ -1,5 +1,7 @@
 // Web Audio synthesised sound. No samples: every sound is built from oscillators + noise.
-let ctx = null, master = null, verb = null;
+import { config } from '../config.js';
+let ctx = null, master = null, verb = null, out0 = null, musicBus = null, musicVerb = null;
+// Buses: sound effects -> master (sfx volume); music -> musicBus (music volume, own reverb).
 
 function noiseBuffer(sec = 1) {
   const b = ctx.createBuffer(1, ctx.sampleRate * sec, ctx.sampleRate);
@@ -14,9 +16,15 @@ export function initAudio() {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return;
   ctx = new AC();
+  out0 = ctx.createGain();
+  out0.gain.value = 0.6;
+  out0.connect(ctx.destination);
   master = ctx.createGain();
-  master.gain.value = 0.6;
-  master.connect(ctx.destination);
+  master.gain.value = config.audio.sfxVolume;
+  master.connect(out0);
+  musicBus = ctx.createGain();
+  musicBus.gain.value = config.audio.musicVolume;
+  musicBus.connect(out0);
   // small hall reverb from a generated impulse
   verb = ctx.createConvolver();
   const len = ctx.sampleRate * 1.6;
@@ -28,7 +36,20 @@ export function initAudio() {
   verb.buffer = ir;
   const vg = ctx.createGain(); vg.gain.value = 0.25;
   verb.connect(vg); vg.connect(master);
+  musicVerb = ctx.createConvolver(); musicVerb.buffer = ir;
+  const mg = ctx.createGain(); mg.gain.value = 0.5;
+  musicVerb.connect(mg); mg.connect(musicBus);
   noise = noiseBuffer(1);
+  for (const fn of audioReady.splice(0)) fn();
+}
+const audioReady = [];
+// For the music engine: the context, its bus and reverb, a noise buffer (null until initAudio).
+export function audioGraph(fn) { if (ctx) fn({ ctx, bus: musicBus, verb: musicVerb, noise }); else audioReady.push(() => fn({ ctx, bus: musicBus, verb: musicVerb, noise })); }
+// Live volume (config.audio), smoothed to avoid clicks.
+export function applyVolumes() {
+  if (!ctx) return;
+  master.gain.setTargetAtTime(config.audio.sfxVolume, ctx.currentTime, 0.05);
+  musicBus.gain.setTargetAtTime(config.audio.musicVolume, ctx.currentTime, 0.05);
 }
 
 function out(g) { g.connect(master); g.connect(verb); }
@@ -152,20 +173,4 @@ export const sfx = {
   },
 };
 
-// Phase-2 taiko pulse: low drum hits on a loose 8-beat pattern.
 let ambient = false;
-let drumTimer = 0;
-export const music = {
-  start() {
-    if (!ctx || drumTimer) return;
-    const pattern = [1, 0, 0.5, 0, 1, 0, 0.6, 0.4];
-    let i = 0;
-    drumTimer = setInterval(() => {
-      const v = pattern[i++ % pattern.length];
-      if (!v) return;
-      tone(85, 48, 0.5, 0.5 * v, 'sine');
-      burst({ dur: 0.08, gain: 0.25 * v, type: 'lowpass', freq: 300 });
-    }, 300);
-  },
-  stop() { if (drumTimer) { clearInterval(drumTimer); drumTimer = 0; } },
-};

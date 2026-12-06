@@ -12,6 +12,7 @@
 <div id="hud"></div>
 <div id="tweak"></div>
 <button id="tweak-btn" title="Tweak config (Tab / F2)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>Tweak</button>
+<div id="intro" class="hidden"></div>
 <div id="overlay">
   <div class="card">
     <h1>道場 <span>Dojo</span></h1>
@@ -21,9 +22,13 @@
       <button data-opp="trainee"><b>3 · Training partner</b><span>Slow, telegraphed, few mix-ups.</span></button>
     </div>
     <label class="easy"><input type="checkbox" id="easy"> <b>Easy mode</b> <span>wider deflect window, slower wind-ups, softer posture damage, health refills when you stay unhurt</span></label>
+    <div class="vols">
+      <label class="vol"><span>Music</span><input type="range" id="vol-music" min="0" max="1" step="0.05" data-audio="musicVolume"><output></output></label>
+      <label class="vol"><span>Effects</span><input type="range" id="vol-sfx" min="0" max="1" step="0.05" data-audio="sfxVolume"><output></output></label>
+    </div>
     <button id="resume">Continue</button>
     <p class="click">Pick a mode · or click anywhere to continue</p>
-    <p class="padhint">Gamepad: D-pad / stick to choose · <b>A</b> select · <b>B</b> / <b>Start</b> continue · <b>Y</b> tweak panel</p>
+    <p class="padhint">Gamepad: D-pad / stick to choose · <b>A</b> select · left / right volume · <b>B</b> / <b>Start</b> continue · <b>Y</b> tweak panel</p>
     <div class="cols">
       <div><h3>Keyboard + mouse</h3>
         <p><b>WASD</b> move <i>(ZQSD on AZERTY: keys go by position)</i> · <b>Mouse</b> look<br><b>Left click</b> / J attack<br><b>Right click</b> / K deflect (hold to block)<br><b>Shift</b> / L dodge · <b>Space</b> jump<br><b>Ctrl</b> / C crouch · <b>Q</b> / middle click lock-on</p></div>

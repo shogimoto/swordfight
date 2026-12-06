@@ -18,7 +18,9 @@ import { createSparks } from './fx/sparks.js';
 import { createBlood } from './fx/blood.js';
 import { createCameraRig } from './fx/camera.js';
 import { createHud } from './fx/hud.js';
-import { initAudio, sfx, music } from './fx/audio.js';
+import { initAudio, sfx, applyVolumes } from './fx/audio.js';
+import { createMusic } from './fx/music.js';
+import { createIntro } from './ui/intro.js';
 import { createTweakPanel, loadOverrides } from './ui/tweak.js';
 import { lerp, wrapAngle } from './core/math.js';
 
@@ -53,6 +55,8 @@ const slashDir = new THREE.Vector3(), lastTip = new THREE.Vector3(); // player b
 const rig = createCameraRig(camera);
 const hud = createHud(document.getElementById('hud'));
 const devices = createDevices(canvas);
+const music = createMusic();
+window.__dojo.music = music;
 
 // Enemy look by kind
 const LOOKS = {
@@ -70,6 +74,7 @@ const state = { mode: params.get('mode') || params.get('opponent') || saved.mode
 window.__dojo.renderer = renderer;
 window.__dojo.game = state;
 window.__dojo.rig = rig;
+window.__dojo.camera = camera;
 window.__dojo.playerFig = playerFig;
 window.__dojo.devices = devices;
 window.__dojo.enemyViews = () => enemyViews;
@@ -98,7 +103,6 @@ function newGame(mode = state.mode, { fromStart = false } = {}) {
   dojo.reset();
   dojo.setDoor(mode === 'level' ? 'open' : 'closed');
   outdoor.setShrineLit(state.checkpoint === 'shrine');
-  music.stop();
   rig.yaw = state.sim.player.yaw;
   const label = mode === 'level' ? (state.checkpoint ? 'Shrine' : 'The path to the dojo') : mode === 'trainee' ? 'Training' : 'Duel';
   hud.showBanner(label + (state.easy ? ' · Easy' : ''), 1600);
@@ -164,10 +168,10 @@ function handleEvent(e) {
     case 'checkpoint': state.checkpoint = e.id; outdoor.setShrineLit(true); sfx.checkpoint(); hud.showBanner('Shrine · rested — checkpoint', 2200); break;
     case 'bossStart': dojo.setDoor('closed'); sfx.wallBreak(); hud.showBanner(sim.boss.cfg.name, 2600, 'big'); break;
     case 'phase': hud.showBanner(e.kind === 'boss' ? 'He rises again' : 'Still standing', 2200, 'red big'); break;
-    case 'wallBreak': setTimeout(() => { dojo.breakWall(state.sim.boss.pos); sfx.wallBreak(); rig.addShake(0.5); screenFx.flash(0.4, '#dfe6ff'); music.start(); }, 900); break;
+    case 'wallBreak': setTimeout(() => { dojo.breakWall(state.sim.boss.pos); sfx.wallBreak(); rig.addShake(0.5); screenFx.flash(0.4, '#dfe6ff'); }, 900); break;
     case 'enemyKilled': if (e.kind === 'brute') hud.showBanner('The warden falls', 1800); break;
-    case 'bossDefeated': music.stop(); hud.showBanner('Victory · press R to play again', 6000, 'big'); break;
-    case 'playerDied': music.stop(); sfx.death(); hud.showBanner(state.mode === 'level' ? `死 · press R / A to return to ${state.checkpoint ? 'the shrine' : 'the start'}` : '死 · press R / A to retry', 6000, 'red big'); break;
+    case 'bossDefeated': hud.showBanner('Victory · press R to play again', 6000, 'big'); break;
+    case 'playerDied': sfx.death(); hud.showBanner(state.mode === 'level' ? `死 · press R / A to return to ${state.checkpoint ? 'the shrine' : 'the start'}` : '死 · press R / A to retry', 6000, 'red big'); break;
   }
 }
 
@@ -228,13 +232,29 @@ const loop = createLoop({
     if (camera.fov !== config.camera.fov) { camera.fov = config.camera.fov; camera.updateProjectionMatrix(); }
     const tg = lockedTarget(sim);
     const tv = tg && enemyViews[tg.id];
-    rig.update(dt, look, playerFig.root.position, tv ? tv.fig.root.position : null, !!tv, sim.world);
+    if (intro && intro.active) { intro.update(dt); intro.pose(camera, state.time); }
+    else rig.update(dt, look, playerFig.root.position, tv ? tv.fig.root.position : null, !!tv, sim.world);
     renderer.render(scene, camera);
     adaptResolution(dt);
     padMenu.update(dt);
     hud.update(sim, project, state.showFrames);
+    music.setMood(pickMood(sim));
   },
 });
+
+// Which music plays (src/fx/music.js crossfades between moods):
+//   title card, intro and the start menu: 'title' · dead or the boss beaten: silence
+//   boss fight (duel, or the dojo door has sealed): 'boss', 'boss2' from phase 2
+//   training duel, or any guard alerted on the path: 'tension' · otherwise 'explore'
+function pickMood(sim) {
+  if ((intro && intro.active) || (!state.started && state.paused)) return 'title';
+  const p = sim.player, b = sim.boss;
+  if (p.state === 'dead') return 'none';
+  if (b && b.state === 'dead') return 'none';
+  if (b && (sim.mode !== 'level' ? sim.boss.kind === 'boss' : sim.world.doorSealed)) return b.phase >= 2 ? 'boss2' : 'boss';
+  if (sim.mode !== 'level') return 'tension';
+  return sim.enemies.some((e) => e.awareness === 'alerted' && e.state !== 'dead' && e.state !== 'dormant') ? 'tension' : 'explore';
+}
 
 const proj = new THREE.Vector3();
 function project(x, y, z) {
@@ -275,7 +295,7 @@ resize();
 // ---- overlay / pause / pointer lock ----------------------------------------
 const overlay = document.getElementById('overlay');
 const tweakRoot = document.getElementById('tweak');
-createTweakPanel(tweakRoot, () => { configMeta.version++; });
+createTweakPanel(tweakRoot, () => { configMeta.version++; applyVolumes(); syncVolumeSliders(); });
 function toggleTweak() {
   state.tweakOpen = !state.tweakOpen;
   tweakRoot.classList.toggle('open', state.tweakOpen);
@@ -295,7 +315,7 @@ function requestLock() {
 }
 overlay.addEventListener('click', (e) => {
   const opp = e.target.closest && e.target.closest('[data-opp]');
-  if (e.target.closest && e.target.closest('.easy')) return; // the checkbox handles itself
+  if (e.target.closest && e.target.closest('.easy, .vols')) return; // the checkbox and sliders handle themselves
   if (opp) newGame(opp.dataset.opp, { fromStart: true });
   state.started = true; requestLock(); setPaused(false);
 });
@@ -305,6 +325,7 @@ document.addEventListener('pointerlockchange', () => {
 });
 addEventListener('keydown', (e) => {
   if (e.target && e.target.tagName === 'INPUT') return;
+  if (intro && intro.active) return;
   // Layout-independent: Tab and F2 match physical keys; backquote kept as an alternative.
   if (e.code === 'Tab' || e.code === 'F2' || e.code === 'Backquote') { e.preventDefault(); toggleTweak(); }
   if (e.code === 'F3' || e.code === 'KeyT') { e.preventDefault(); state.showFrames = !state.showFrames; }
@@ -324,11 +345,43 @@ addEventListener('gamepadconnected', () => { devices.meta.usingPad = true; });
 // gamepad control of the overlay and the tweak panel
 padMenu = createPadMenu({
   devices, overlay, tweakRoot,
-  isPaused: () => state.paused, isTweakOpen: () => state.tweakOpen,
+  isPaused: () => state.paused && !(intro && intro.active), isTweakOpen: () => state.tweakOpen,
   toggleTweak: () => { toggleTweak(); devices.syncPad(); },
   resume: () => { state.started = true; setPaused(false); },
   pause: () => setPaused(true),
 });
+
+// Music / effects volume sliders in the menu. They edit config.audio through the tweak panel's own
+// input (so the value is saved with the rest of the config and the two stay in step).
+const volSliders = [...overlay.querySelectorAll('.vol input')];
+function syncVolumeSliders() {
+  for (const el of volSliders) {
+    const v = config.audio[el.dataset.audio];
+    if (document.activeElement !== el) el.value = v;
+    el.nextElementSibling.textContent = Math.round(v * 100) + '%';
+  }
+}
+for (const el of volSliders) {
+  el.addEventListener('input', () => {
+    const tw = tweakRoot.querySelector(`input[data-p="audio.${el.dataset.audio}"]`);
+    if (tw) { tw.value = el.value; tw.dispatchEvent(new Event('input', { bubbles: true })); }
+    else { config.audio[el.dataset.audio] = +el.value; applyVolumes(); }
+    el.nextElementSibling.textContent = Math.round(el.value * 100) + '%';
+  });
+}
+syncVolumeSliders();
+
+// Title card + intro flyover (src/ui/intro.js); then the mode menu.
+let intro = null;
+if (!params.has('autostart') && !params.has('nointro') && config.intro.enabled) {
+  overlay.classList.add('hidden');
+  intro = createIntro({
+    root: document.getElementById('intro'),
+    onStart: () => { initAudio(); sfx.ambience(); },
+    onDone: () => { if (state.paused) overlay.classList.remove('hidden'); devices.syncPad(); },
+  });
+  window.__dojo.intro = intro;
+}
 
 if (params.has('autostart')) setPaused(false);
 loop.start();

@@ -1,7 +1,8 @@
 // Gamepad control for the menus (start/pause overlay and the tweak panel). Runs every render frame,
 // also while paused. D-pad or left stick moves a visible focus (spatial: the nearest item in that
 // direction), A / Cross activates, B / Circle goes back, Start pauses/resumes, Y / Triangle opens
-// and closes the tweak panel. In the tweak panel D-pad left/right changes the focused value.
+// and closes the tweak panel. In the tweak panel, and on the menu's volume sliders, D-pad
+// left/right changes the focused value.
 // While a menu has the pad, devices.meta.menuCapture keeps the same presses out of the game.
 
 const BTN = { a: 0, b: 1, x: 2, y: 3, back: 8, start: 9, up: 12, down: 13, left: 14, right: 15 };
@@ -14,7 +15,7 @@ export function createPadMenu({ devices, overlay, tweakRoot, isPaused, isTweakOp
 
   const visible = (el) => el && el.offsetParent !== null && el.getClientRects().length > 0;
   function items(scope) {
-    const sel = scope === 'tweak' ? 'summary, input, button' : '[data-opp], .easy, #resume';
+    const sel = scope === 'tweak' ? 'summary, input, button' : '[data-opp], .easy, .vol input, #resume';
     const root = scope === 'tweak' ? tweakRoot : overlay;
     return [...root.querySelectorAll(sel)].filter((el) => visible(el) && !(el.tagName === 'INPUT' && el.closest('details') && !el.closest('details').open));
   }
@@ -44,6 +45,12 @@ export function createPadMenu({ devices, overlay, tweakRoot, isPaused, isTweakOp
     if (best) setFocus(best);
   }
   function nudge(input, dir) {
+    if (input.type === 'range') { // menu volume sliders
+      const st = parseFloat(input.step) || 0.05, lo = parseFloat(input.min) || 0, hi = parseFloat(input.max) || 1;
+      input.value = String(Math.min(hi, Math.max(lo, +(parseFloat(input.value) + dir * st).toFixed(4))));
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
     const v = parseFloat(input.value) || 0;
     const step = Number.isInteger(v) && Math.abs(v) >= 1 ? 1 : v === 0 ? 0.05 : Math.pow(10, Math.floor(Math.log10(Math.abs(v))) - 1);
     input.value = String(+(v + dir * step).toFixed(6));
@@ -56,6 +63,7 @@ export function createPadMenu({ devices, overlay, tweakRoot, isPaused, isTweakOp
       else if (focused.tagName === 'BUTTON') focused.click();
       return;
     }
+    if (focused.type === 'range') return; // sliders change with left / right
     if (focused.classList.contains('easy')) { const ez = focused.querySelector('input'); ez.checked = !ez.checked; ez.dispatchEvent(new Event('change')); return; }
     focused.click(); // mode buttons and Continue go through the overlay's click handler
   }
@@ -90,7 +98,7 @@ export function createPadMenu({ devices, overlay, tweakRoot, isPaused, isTweakOp
   };
 
   function step(scope, dir) {
-    if (scope === 'tweak' && focused && focused.tagName === 'INPUT' && (dir === 'left' || dir === 'right')) { nudge(focused, dir === 'right' ? 1 : -1); return; }
+    if (focused && focused.tagName === 'INPUT' && (scope === 'tweak' || focused.type === 'range') && (dir === 'left' || dir === 'right')) { nudge(focused, dir === 'right' ? 1 : -1); return; }
     move(scope, dir === 'left' ? -1 : dir === 'right' ? 1 : 0, dir === 'up' ? -1 : dir === 'down' ? 1 : 0);
   }
 }
