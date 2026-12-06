@@ -1,0 +1,35 @@
+{
+  "name": "swordfight",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "npm run build && node tests/run-node.mjs && node tests/run-browser.mjs",
+    "dev": "vite",
+    "build": "vite build",
+    "test:node": "node tests/run-node.mjs",
+    "test:browser": "node tests/run-browser.mjs",
+    "fighter": "${BLENDER_PY:-python3} tools/blender/make_fighter.py && gltf-transform quantize tools/blender/out/fighter.raw.glb src/assets/fighter.glb"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shogimoto/swordfight.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/shogimoto/swordfight/issues"
+  },
+  "homepage": "https://github.com/shogimoto/swordfight#readme",
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/cli": "^4.5.1",
+    "playwright": "^1.63.0",
+    "vite": "^8.4.1",
+    "vite-plugin-singlefile": "^2.3.4"
+  },
+  "type": "module"
+}

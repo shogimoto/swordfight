@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>道場 Dojo</title>
+<link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="screenfx"><div class="flash"></div><div class="vignette"></div><div class="peril"></div></div>
+<div id="hud"></div>
+<div id="tweak"></div>
+<button id="tweak-btn" title="Werte einstellen (Tab / F2)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>Tweak</button>
+<div id="intro" class="hidden"></div>
+<div id="shrine" class="hidden"></div>
+<div id="cutscene" class="hidden"></div>
+<div id="loading" class="hidden"><div><span>道</span><b>Der Bergpfad</b><i>lädt …</i></div></div>
+<div id="overlay">
+  <div class="card">
+    <h1>道場 <span>Dojo</span></h1>
+    <div class="opps">
+      <button data-opp="continue" id="btn-continue"><b>Fortsetzen</b><span></span></button>
+      <button data-opp="new" id="btn-new"><b>Neues Spiel</b><span>Kageharas Männer haben das Tal besetzt. Schleich dich zum Dojo deines Meisters und besteh seine Prüfung.</span></button>
+    </div>
+    <div class="opps practice">
+      <h3>Übung</h3>
+      <button data-opp="boss"><b>Der Meister</b><span>Kuroba Sōen, direkt im Dojo. Zwei Todesstöße.</span></button>
+      <button data-opp="trainee"><b>Trainingspartner</b><span>Langsam, gut lesbar, wenige Finten.</span></button>
+      <button data-opp="spear"><b>Die Speerkämpferin</b><span>Shirane Aoi. Große Reichweite, viele Stöße, tiefe Fegeschläge.</span></button>
+    </div>
+    <label class="easy"><input type="checkbox" id="easy"> <b>Leichter Modus</b> <span>längeres Parier-Fenster, langsamere Angriffe, weniger Haltungsschaden, Leben füllt sich auf, wenn du unverletzt bleibst</span></label>
+    <div class="vols">
+      <label class="vol"><span>Musik</span><input type="range" id="vol-music" min="0" max="1" step="0.05" data-audio="musicVolume"><output></output></label>
+      <label class="vol"><span>Effekte</span><input type="range" id="vol-sfx" min="0" max="1" step="0.05" data-audio="sfxVolume"><output></output></label>
+    </div>
+    <button id="resume">Weiter</button>
+    <p class="click">Wähle oben · oder klicke irgendwo, um weiterzuspielen</p>
+    <p class="padhint">Gamepad: Steuerkreuz / Stick wählt · <b>A</b> bestätigt · links / rechts Lautstärke · <b>B</b> / <b>Start</b> weiter · <b>Y</b> Werte</p>
+    <div class="cols">
+      <div><h3>Tastatur + Maus</h3>
+        <p><b>WASD</b> laufen <i>(ZQSD bei AZERTY: es zählt die Tastenposition)</i> · <b>Maus</b> umsehen<br><b>Linksklick</b> / J Angriff<br><b>Rechtsklick</b> / K parieren (halten = blocken)<br><b>Umschalt</b> / L ausweichen · <b>Leertaste</b> springen<br><b>Strg</b> / C ducken · <b>Q</b> / Mittelklick anvisieren<br><b>E</b> Shuriken · <b>R</b> Heilflasche · <b>F</b> am Schrein rasten<br>Blocken + <b>J</b>: Doppelhieb · Blocken + <b>E</b>: Wirbelschnitt</p></div>
+      <div><h3>Gamepad</h3>
+        <p><b>RB/R1</b> oder <b>RT/R2</b> Angriff · <b>LB/L1</b> oder <b>LT/L2</b> parieren<br><b>B/Kreis</b> ausweichen · <b>A/Kreuz</b> springen<br><b>X/Quadrat</b> Shuriken · <b>Steuerkreuz hoch</b> Heilflasche<br><b>Y/Dreieck</b> am Schrein rasten (sonst Werte)<br><b>LB</b>+<b>RB</b> / <b>LB</b>+<b>X</b> Kampfkünste<br><b>R3</b> anvisieren · <b>L3</b> ducken (umschalten)<br><b>Start</b> Pause · <b>A</b> nach dem Tod: zurück zum Schrein</p></div>
+    </div>
+    <p class="small"><b>R</b> nach dem Tod: zurück zum Schrein · <b>Esc</b>, dann <b>1</b>–<b>4</b> wählt, <b>E</b> leichter Modus · <b>T</b> Frame-Daten · <b>Tab</b> / <b>F2</b> Werte · <b>H</b> Hilfe</p>
+  </div>
+</div>
+<div id="help" class="hidden">
+  <b>Konter</b>: 危 Stoß → <i>auf ihn zu</i> ausweichen (Mikiri) oder perfekt parieren · 危 Fegeschlag → springen, dann noch einmal springen und ihm gegen den Kopf treten · 危 Griff (Phase 2) → zur Seite oder zurück ausweichen.<br>
+  Brich seine Haltung (Parieren, Mikiri, Tritte) → Angriff auf der roten Markierung ist ein Todesstoß.<br>
+  <b>Schleichen</b>: im hohen Gras ducken (Strg/C) versteckt dich · ? = misstrauisch, ! = alarmiert · Angriff von hinten auf einen ahnungslosen Gegner, oder im Fall von oben auf ihn, ist ein Todesstoß aus dem Hinterhalt · an Schreinen rasten (F / Y): Leben, Heilflaschen und Shuriken auffüllen, speichern, Kampfkünste lernen.
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
