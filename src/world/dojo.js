@@ -262,6 +262,7 @@ export function buildDojo(scene) {
   const petalData = [];
   for (let i = 0; i < petalCount; i++) petalData.push({ x: gx0 + rnd() * (gx1 - gx0), y: rnd() * 7, z: z0 + rnd() * (gz1 - z0), s: 0.4 + rnd() * 0.6, ph: rnd() * 6.28 });
   petals.visible = false;
+  petals.frustumCulled = false; // same as the leaves: never culled as one stale block
   scene.add(petals);
   const dummy = new THREE.Object3D();
 

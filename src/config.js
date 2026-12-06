@@ -469,6 +469,7 @@ const shieldOverrides = {
   brokenFrames: 170,
   deathblowsToKill: 1,
   patrolSpeed: 1.0,
+  leash: 3.5, // he holds the dojo door: never strays farther than this from it
   ai: { closeRange: 2.2, midRange: 5.0, attackChance: 0.32, afterStringRest: [26, 56] },
   moves: {
     jab:  { startup: 18, active: 4, recovery: 22, link: 6, range: 2.5, arc: 40,  damage: 12, postureDmg: 16, deflectPosture: 18, lunge: 1.6, track: 130 },

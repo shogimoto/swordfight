@@ -299,6 +299,21 @@ await page.waitForFunction((t) => window.__dojo.game.time > t + 1.2, tc, { timeo
 const cam = await page.evaluate(() => { const c = window.__dojo.camera.position, P = window.__dojo.game.sim.player.pos; return { y: c.y, d: Math.hypot(c.x - P.x, c.z - P.z), py: P.y }; });
 cam.py > 4 && cam.y < 6.7 && cam.y > 4.6 && cam.d > 0.5 ? ok(`camera on the watchtower stays under its roof (y ${cam.y.toFixed(2)}, ${cam.d.toFixed(1)} m behind you)`) : fail('tower camera', JSON.stringify(cam));
 
+// --- camera keeps off walls: back to the outer wall, wall at your right shoulder, a corner ---------
+{
+  const inWall = [];
+  for (const [x, z, yaw] of [[10, -73.0, Math.PI], [10, -72.9, -Math.PI / 2], [29.6, -71.5, -2.3]]) {
+    await page.evaluate(([x, z, yaw]) => { const d = window.__dojo, P = d.game.sim.player; P.pos = { x, y: 0, z }; P.prev = { ...P.pos, yaw }; P.yaw = yaw; P.state = 'free'; d.rig.yaw = yaw; d.rig.pitch = 0.3; }, [x, z, yaw]);
+    const t0 = await page.evaluate(() => window.__dojo.game.time);
+    await page.waitForFunction((t) => window.__dojo.game.time > t + 1.0, t0, { timeout: 20000 }).catch(() => {});
+    inWall.push(await page.evaluate(() => {
+      const w = window.__dojo.game.sim.world, c = window.__dojo.camera.position, pad = 0.2;
+      return w.boxes.some((b) => b.tag !== 'stream' && c.x > b.x0 - pad && c.x < b.x1 + pad && c.z > b.z0 - pad && c.z < b.z1 + pad);
+    }));
+  }
+  !inWall.some(Boolean) ? ok('camera keeps off walls (back to a wall, wall at the shoulder, corner)') : fail('camera in wall', JSON.stringify(inWall));
+}
+
 // --- fallen enemies lie still (no walk cycle on a corpse) ------------------------------------------
 {
   await page.evaluate(() => { const s = window.__dojo.game.sim; for (const e of s.enemies) { e.state = 'dead'; e.t = 0; e.walking = 3; } });

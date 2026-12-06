@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { config } from '../config.js';
 import { clamp, lerp, wrapAngle, turnToward } from '../core/math.js';
-import { rayFree } from '../world/collision.js';
+import { rayFree, pointFree, activeBox } from '../world/collision.js';
 import { terrainHeight } from '../world/level.js';
 
 // Camera occluders: world-space boxes of solid static scenery (walls with their tiled caps, roofs
@@ -20,7 +20,7 @@ export function addCameraOccluders(root, exclude = new Set()) {
       && !Array.isArray(o.material) && !o.material.transparent && !o.material.isMeshBasicMaterial) {
       box.setFromObject(o); box.getSize(size);
       // thin poles, posts and trunks never block (they would only make the camera jump)
-      if (Math.max(size.x, size.z) >= 0.6 && size.y >= 0.05) occluders.push(box.clone().expandByScalar(0.12));
+      if (Math.max(size.x, size.z) >= 0.6 && size.y >= 0.05) occluders.push(box.clone().expandByScalar(0.25)); // 0.25: near-plane margin
     }
     for (const c of o.children) visit(c);
   };
@@ -67,8 +67,11 @@ export function createCameraRig(camera) {
     const tgt = tmp.set(playerPos.x, groundY + (playerPos.y - groundY) * 0.6 + 1.5, playerPos.z);
     if (lockOn) tgt.lerp(new THREE.Vector3(bossPos.x, bossPos.y + 1.4, bossPos.z), 0.3);
     // over-the-shoulder offset so the player never hides the opponent
-    tgt.x += -Math.cos(rig.yaw) * C.shoulder;
-    tgt.z += Math.sin(rig.yaw) * C.shoulder;
+    // (shortened when a wall is right beside you, so the look-at point never sits inside it)
+    const sx = -Math.cos(rig.yaw), sz = Math.sin(rig.yaw);
+    const sh = Math.max(0, Math.min(C.shoulder, rayFree(world, playerPos, { x: sx, z: sz }, C.shoulder + 0.4, 0.3) - 0.4));
+    tgt.x += sx * sh;
+    tgt.z += sz * sh;
     rig.target.lerp(tgt, 1 - Math.exp(-C.followLerp * dt));
 
     const fx = Math.sin(rig.yaw), fz = Math.cos(rig.yaw);
@@ -79,7 +82,7 @@ export function createCameraRig(camera) {
     const freeAt = (pitch) => {
       const cp = Math.cos(pitch), sp = Math.sin(pitch);
       const hl = Math.max(1e-4, cp);
-      let f = rayFree(world, origin, { x: -fx, z: -fz }, dist * hl, 0.3) / hl;
+      let f = rayFree(world, origin, { x: -fx, z: -fz }, dist * hl, 0.4) / hl;
       if (occluders.length) {
         dirV.set(-fx * cp, sp + lift / dist, -fz * cp).normalize();
         f = Math.min(f, Math.max(0, occludedAt(rig.target, dirV, dist + 0.4) - 0.35));
@@ -103,7 +106,7 @@ export function createCameraRig(camera) {
     // direction from target back to camera
     const back = { x: -fx * cp, y: sp, z: -fz * cp };
     const free = freeAt(pitch);
-    const want = Math.max(0.9, Math.min(dist, free));
+    const want = Math.max(0.5, Math.min(dist, free));
     rig.dist = want < rig.dist ? want : lerp(rig.dist, want, 1 - Math.exp(-3 * dt));
     rig.pos.set(rig.target.x + back.x * rig.dist, rig.target.y + back.y * rig.dist + lift * (rig.dist / dist), rig.target.z + back.z * rig.dist);
     // keep YOU in view too (the look-at point sits off your shoulder, so a post can hide you while
@@ -111,8 +114,24 @@ export function createCameraRig(camera) {
     for (let i = 0; i < 6; i++) {
       const vx = rig.pos.x - playerPos.x, vz = rig.pos.z - playerPos.z, L = Math.hypot(vx, vz);
       if (L < 0.8 || rayFree(world, playerPos, { x: vx / L, z: vz / L }, L, 0.15) >= L - 0.05) break;
-      rig.dist = Math.max(0.9, rig.dist * 0.8);
+      rig.dist = Math.max(0.3, rig.dist * 0.8);
       rig.pos.set(rig.target.x + back.x * rig.dist, rig.target.y + back.y * rig.dist + lift * (rig.dist / dist), rig.target.z + back.z * rig.dist);
+    }
+    // Near-plane margin: the camera itself keeps 0.35 m off any wall (a view ray grazing a wall
+    // can still leave the lens touching it). Slide in until it does.
+    for (let i = 0; i < 12 && rig.dist > 0.3 && !pointFree(world, rig.pos.x, rig.pos.z, 0.35); i++) {
+      rig.dist = Math.max(0.3, rig.dist * 0.85);
+      rig.pos.set(rig.target.x + back.x * rig.dist, rig.target.y + back.y * rig.dist + lift * (rig.dist / dist), rig.target.z + back.z * rig.dist);
+    }
+    // Still touching a wall (you stand right against it and it is behind you): push the lens out
+    // of the wall along the shortest way, back into open space.
+    const M = 0.3;
+    for (const b of world.boxes) {
+      if (!activeBox(world, b) || b.tag === 'stream') continue;
+      if (rig.pos.x <= b.x0 - M || rig.pos.x >= b.x1 + M || rig.pos.z <= b.z0 - M || rig.pos.z >= b.z1 + M) continue;
+      const pushes = [[b.x0 - M - rig.pos.x, 0], [b.x1 + M - rig.pos.x, 0], [0, b.z0 - M - rig.pos.z], [0, b.z1 + M - rig.pos.z]];
+      pushes.sort((u, v) => Math.hypot(u[0], u[1]) - Math.hypot(v[0], v[1]));
+      rig.pos.x += pushes[0][0]; rig.pos.z += pushes[0][1];
     }
     const gy = terrainHeight(rig.pos.x, rig.pos.z) + 0.4;
     if (rig.pos.y < gy) rig.pos.y = gy;

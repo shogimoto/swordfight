@@ -250,6 +250,7 @@ export function buildOutdoor(scene) {
   const leafCount = 160;
   const leaves = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.1, 0.07), new THREE.MeshBasicMaterial({ color: 0xb0582a, side: THREE.DoubleSide }), leafCount);
   const leafData = Array.from({ length: leafCount }, () => ({ x: (rnd() - 0.5) * 40, y: rnd() * 8, z: (rnd() - 0.5) * 40, s: 0.4 + rnd() * 0.6, ph: rnd() * 6.28 }));
+  leaves.frustumCulled = false; // it follows you: its stale bounds used to cull every leaf at once
   root.add(leaves);
   const dummy = new THREE.Object3D();
 
