@@ -140,7 +140,7 @@ export function createFigure({ robe, trim, skin = 0xc9a888, scale = 1, hat = fal
 
   const tipLocal = new THREE.Vector3(0, 0, 1.1);
   const baseLocal = new THREE.Vector3(0, 0, 0.2);
-  return { root, body, torso, armR, armL, hand, sword, blade, bladeMat, legs, tipLocal, baseLocal, walkPhase: 0, sheath, sheathed: false, sheathT: 0 };
+  return { root, body, hakama, torso, armR, armL, hand, sword, blade, bladeMat, legs, tipLocal, baseLocal, walkPhase: 0, sheath, sheathed: false, sheathT: 0 };
 }
 
 function mix(a, b, k) {
@@ -174,6 +174,13 @@ function applyPose(fig, pose, extra = {}) {
   const cr = (pose.crouch || 0) + (extra.crouch || 0);
   fig.body.position.y = -cr * 0.5;
   fig.body.rotation.x = pose.lean * 0.25 + (extra.bodyPitch || 0);
+  fig.hakama.scale.set(1, 1, 1); fig.hakama.position.y = 0.48;
+  if (extra.sneak) {
+    fig.body.position.y = -0.22;
+    fig.hakama.scale.set(1.1, 0.75, 1.2); fig.hakama.position.y = 0.58; // skirt bunches up instead of sinking into the ground
+    for (let i = 0; i < 2; i++) fig.legs[i].rotation.x = extra.sneak[i];
+    return;
+  }
   for (let i = 0; i < 2; i++) fig.legs[i].rotation.x = (extra.legs ? extra.legs[i] : 0) - cr * (i ? 0.9 : 0.4);
 }
 
@@ -257,7 +264,14 @@ export function posePlayer(fig, p, { calm = false, dt = 1 / 60 } = {}) {
       break;
   }
   pose = sheathe(fig, calm && p.state === 'free', dt, pose);
-  if (p.crouch) pose = { ...pose, crouch: 0.4 };
+  if (p.crouch) {
+    // Sneaking: hips dropped low, back hunched forward, one knee nearly on the ground; short shuffling steps.
+    pose = { ...pose, lean: Math.max(pose.lean ?? 0, 0.5), crouch: 0 };
+    const sw = walk ? Math.sin(fig.walkPhase) * 0.3 * p.moveAmount : 0;
+    extra.legs = null;
+    extra.sneak = [-0.62 + sw, 0.55 - sw];
+    extra.bodyPitch = (extra.bodyPitch || 0) + 0.08;
+  }
   applyPose(fig, pose, extra);
   return { trail, glow: 0 };
 }
