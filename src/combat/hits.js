@@ -5,6 +5,7 @@ import { DEG, wrapAngle, yawTo, dist2D } from '../core/math.js';
 import { addPosture, addDamage } from './stats.js';
 import { setState, isInvulnerable, currentAttack } from './player.js';
 import { currentMove, moveActive, canBlock, startString, setBossState } from '../ai/boss.js';
+import { alert } from '../stealth/perception.js';
 
 function inSector(att, target, range, arcDeg, targetRadius) {
   const d = dist2D(att.pos, target.pos);
@@ -18,30 +19,28 @@ function facing(def, att, arcDeg) {
   return ang <= (arcDeg * DEG) / 2;
 }
 
-function midpoint(a, b, y = 1.3) {
-  return { x: (a.pos.x + b.pos.x) / 2, y, z: (a.pos.z + b.pos.z) / 2 };
+function midpoint(a, b, dy = 1.3) {
+  return { x: (a.pos.x + b.pos.x) / 2, y: (a.pos.y + b.pos.y) / 2 + dy, z: (a.pos.z + b.pos.z) / 2 };
 }
 
 function hitstop(sim, n) { sim.hitstop = Math.max(sim.hitstop, n); }
 
-export function breakBoss(sim) {
-  const b = sim.boss;
+export function breakBoss(sim, b = sim.boss) {
   setBossState(b, 'broken');
   b.stats.posture = b.stats.maxPosture;
   hitstop(sim, config.combat.hitstop.postureBreak);
   sim.events.push({ type: 'postureBreak', who: 'boss', shake: config.combat.shake.postureBreak, at: midpoint(b, b, 1.4) });
 }
 
-function bossPosture(sim, amount) {
-  const b = sim.boss;
+function bossPosture(sim, b, amount) {
   amount *= sim.mods.bossPostureTakenMult;
-  if (addPosture(b.stats, amount, b.cfg.postureRegen)) { breakBoss(sim); return true; }
+  if (addPosture(b.stats, amount, b.cfg.postureRegen)) { breakBoss(sim, b); return true; }
   return false;
 }
 
 // ---- boss blade vs player -------------------------------------------------
-export function resolveBossAttack(sim) {
-  const b = sim.boss, p = sim.player;
+export function resolveBossAttack(sim, b = sim.boss) {
+  const p = sim.player;
   if (!moveActive(b) || b.hitDone) return;
   const m = currentMove(b);
   if (!inSector(b, p, m.range, m.arc, config.player.radius)) return;
@@ -54,28 +53,30 @@ export function resolveBossAttack(sim) {
     setState(p, 'mikiri', P.mikiri.frames);
     hitstop(sim, C.hitstop.mikiri);
     sim.events.push({ type: 'mikiri', at, shake: C.shake.perfectDeflect });
-    if (!bossPosture(sim, P.mikiri.postureDmg)) setBossState(b, 'stagger', b.cfg.staggerFrames);
+    if (!bossPosture(sim, b, P.mikiri.postureDmg)) setBossState(b, 'stagger', b.cfg.staggerFrames);
     return;
   }
 
   // Grab: ignores guard and deflect. Hop or dodge through it.
   if (m.perilous === 'grab') {
-    if (p.pos.y > m.clearHeight || isInvulnerable(p)) return;
+    if (p.pos.y - p.groundY > m.clearHeight || isInvulnerable(p)) return;
     b.hitDone = true;
     const dead = addDamage(p.stats, m.damage);
-    p.pos.y = 0; p.vy = 0;
+    p.pos.y = p.groundY; p.vy = 0;
     hitstop(sim, C.hitstop.hitPlayer);
     sim.events.push({ type: 'grabbed', at, shake: C.shake.hit });
     if (dead) { setState(p, 'dead'); p.lockOn = false; sim.events.push({ type: 'playerDied' }); return; }
     setState(p, 'grabbed', m.throwFrames);
+    p.grabbedBy = b.id;
     setBossState(b, 'throw', m.throwFrames);
     return;
   }
 
   // Sweep: hopping over it is the counter. Keep checking: landing inside the active frames still gets you hit.
-  if (m.perilous === 'sweep' && p.pos.y > m.clearHeight) {
+  if (m.perilous === 'sweep' && p.pos.y - p.groundY > m.clearHeight) {
     if (p.jumpKickUntil < sim.activeFrame) sim.events.push({ type: 'sweepDodged', at });
     p.jumpKickUntil = sim.activeFrame + P.jumpKick.window;
+    p.jumpKickTarget = b.id;
     return;
   }
 
@@ -90,7 +91,7 @@ export function resolveBossAttack(sim) {
     setState(p, 'deflectstun', P.perfectDeflectStun);
     hitstop(sim, C.hitstop.perfectDeflect);
     sim.events.push({ type: 'perfectDeflect', at, shake: C.shake.perfectDeflect });
-    bossPosture(sim, m.deflectPosture);
+    bossPosture(sim, b, m.deflectPosture);
     return;
   }
   if (guarding && !m.perilous) {
@@ -110,7 +111,7 @@ export function resolveBossAttack(sim) {
   // Clean hit.
   const dead = addDamage(p.stats, m.damage);
   const broke = addPosture(p.stats, m.postureDmg * C.hitSelfPosture * sim.mods.playerPostureTakenMult, P.postureRegen);
-  p.pos.y = 0; p.vy = 0;
+  p.pos.y = p.groundY; p.vy = 0;
   hitstop(sim, C.hitstop.hitPlayer);
   sim.events.push({ type: 'playerHit', at, perilous: m.perilous || null, shake: C.shake.hit });
   if (dead) {
@@ -126,17 +127,34 @@ export function resolveBossAttack(sim) {
 
 // ---- player blade vs boss -------------------------------------------------
 export function resolvePlayerAttack(sim) {
-  const p = sim.player, b = sim.boss;
+  const p = sim.player;
   if (p.state !== 'attack' || p.hitDone) return;
   const a = currentAttack(p);
   if (p.t < a.startup || p.t >= a.startup + a.active) return;
-  if (b.state === 'broken' || b.state === 'deathblown' || b.state === 'dead') return;
-  if (!inSector(p, b, a.range, a.arc, b.cfg.radius)) return;
-  p.hitDone = true;
+  let hitAny = false;
+  for (const b of sim.enemies) {
+    if (b.state === 'broken' || b.state === 'deathblown' || b.state === 'dead') continue;
+    if (Math.abs(b.pos.y - p.pos.y) > 1.5) continue;
+    if (!inSector(p, b, a.range, a.arc, b.cfg.radius)) continue;
+    hitAny = true;
+    swordHitsEnemy(sim, p, b, a);
+    if (p.state !== 'attack') break; // deflected
+  }
+  if (hitAny) p.hitDone = true;
+}
+
+function swordHitsEnemy(sim, p, b, a) {
+  if (b.awareness !== 'alerted') alert(sim, b); // a clumsy open hit wakes him up (no block this time)
+  else if (canBlockNow(b, p)) return blocked(sim, p, b, a);
+  cleanHit(sim, p, b, a);
+}
+
+function canBlockNow(b, p) { return canBlock(b) && facing(b, p, 160); }
+
+function blocked(sim, p, b, a) {
   const B = b.cfg, C = config.combat;
   const at = midpoint(p, b);
-
-  if (canBlock(b) && facing(b, p, 160)) {
+  {
     const spam = b.attackPresses.length >= B.spamPunish.presses;
     if (spam || b.blockStreak + 1 >= B.deflectAfterBlocks) {
       // He deflects you and answers immediately.
@@ -154,34 +172,44 @@ export function resolvePlayerAttack(sim) {
     setBossState(b, 'block', 14);
     hitstop(sim, C.hitstop.block);
     sim.events.push({ type: 'bossBlock', at, shake: C.shake.block * 0.6 });
-    bossPosture(sim, a.postureDmg * B.blockPostureMult);
-    return;
+    bossPosture(sim, b, a.postureDmg * B.blockPostureMult);
   }
+}
 
-  // Clean hit on the boss.
+function cleanHit(sim, p, b, a) {
+  const B = b.cfg, C = config.combat;
+  const at = midpoint(p, b);
+  // Clean hit.
   const zero = addDamage(b.stats, a.damage);
   hitstop(sim, C.hitstop.hitBoss);
   sim.events.push({ type: 'bossHit', at, shake: C.shake.hit * 0.4 });
-  if (bossPosture(sim, a.postureDmg)) return;
-  if (zero) { breakBoss(sim); return; }
+  if (bossPosture(sim, b, a.postureDmg)) return;
+  if (zero) { breakBoss(sim, b); return; }
   const armored = b.state === 'attack' && B.armorWhileAttacking;
   if (!armored && b.state !== 'stagger') setBossState(b, 'hitstun', B.hitstun);
 }
 
 // Called from the player state machine.
-export function performJumpKick(sim) {
-  const p = sim.player, b = sim.boss, P = config.player;
+export function performJumpKick(sim, b = sim.boss) {
+  const p = sim.player, P = config.player;
   p.jumpKickUntil = -1e9;
   setState(p, 'kick');
   p.vy = P.jumpKick.bounce;
   hitstop(sim, config.combat.hitstop.jumpKick);
   sim.events.push({ type: 'jumpKick', at: midpoint(p, b, 1.8), shake: config.combat.shake.block });
-  if (!bossPosture(sim, P.jumpKick.postureDmg) && b.state !== 'broken') setBossState(b, 'stagger', b.cfg.staggerFrames);
+  if (!bossPosture(sim, b, P.jumpKick.postureDmg) && b.state !== 'broken') setBossState(b, 'stagger', b.cfg.staggerFrames);
 }
 
-export function performDeathblow(sim) {
-  const b = sim.boss;
+export function performDeathblow(sim, b = sim.boss) {
   setBossState(b, 'deathblown', config.player.deathblow.frames);
   hitstop(sim, config.combat.hitstop.deathblow);
-  sim.events.push({ type: 'deathblow', at: midpoint(b, b, 1.3), shake: config.combat.shake.deathblow });
+  sim.events.push({ type: 'deathblow', id: b.id, kind: b.kind, at: midpoint(b, b, 1.3), shake: config.combat.shake.deathblow });
+}
+
+// Stealth deathblow (from behind, or plunging from above): costs him one deathblow.
+export function performStealthKill(sim, b, aerial) {
+  setBossState(b, 'deathblown', Math.round(config.player.deathblow.frames * 0.85));
+  b.awareness = 'alerted'; b.meter = 1; // if he survives (two-deathblow enemies) he fights
+  hitstop(sim, config.combat.hitstop.deathblow);
+  sim.events.push({ type: 'stealthKill', aerial, id: b.id, kind: b.kind, at: midpoint(b, b, 1.3), shake: config.combat.shake.deathblow * 0.7 });
 }

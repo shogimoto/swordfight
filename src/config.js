@@ -272,3 +272,92 @@ function buildPhase2(b) {
   return c;
 }
 config.boss2 = buildPhase2(config.boss);
+
+// ----------------------------------------------------------------------------
+//  Milestone 3 enemies. Same duel AI as the boss, different numbers.
+// ----------------------------------------------------------------------------
+const guardOverrides = {
+  name: 'Compound guard',
+  maxVitality: 60,
+  maxPosture: 55,
+  walkSpeed: 2.2,
+  runSpeed: 4.8,
+  strafeSpeed: 1.6,
+  postureRegen: { delay: 60, perSecond: 8 },
+  deflectAfterBlocks: 3,
+  armorWhileAttacking: false,
+  brokenFrames: 160,
+  deathblowsToKill: 1,
+  patrolSpeed: 1.2, // walking his rounds while unaware
+  ai: { attackChance: 0.3, afterStringRest: [30, 70], afterHitRetaliate: 0.3 },
+  moves: {
+    slashA: { startup: 24, damage: 10, postureDmg: 14, deflectPosture: 16 },
+    slashB: { startup: 20, damage: 10, postureDmg: 14, deflectPosture: 16 },
+    thrust: { startup: 40, damage: 18, deflectPosture: 18 },
+  },
+};
+const guardStrings = {
+  single: { moves: ['slashA'], range: [0, 3.2], weight: 2 },
+  double: { moves: ['slashA', 'slashB'], range: [0, 3.4], weight: 2 },
+  thrust: { moves: ['thrust'], range: [2.4, 6.5], weight: 0.6, perilous: true },
+  counter: { moves: ['quick'], range: [0, 99], weight: 0 },
+};
+config.guard = { ...deepMerge(JSON.parse(JSON.stringify(config.boss)), guardOverrides), strings: guardStrings };
+
+// The tougher courtyard enemy: heavy, slow, two deathblows. A stealth deathblow takes one.
+const bruteOverrides = {
+  name: 'Ōkuma · Courtyard Warden',
+  radius: 0.65,
+  maxVitality: 160,
+  maxPosture: 120,
+  walkSpeed: 1.9,
+  runSpeed: 4.0,
+  strafeSpeed: 1.2,
+  turnRate: 220,
+  postureRegen: { delay: 60, perSecond: 9 },
+  deflectAfterBlocks: 5,
+  deathblowsToKill: 2,
+  patrolSpeed: 1.0,
+  ai: { attackChance: 0.32, afterStringRest: [30, 60] },
+  moves: {
+    overhead: { startup: 38, damage: 30, postureDmg: 42, deflectPosture: 24, range: 3.3, lunge: 2.6 },
+    slashC: { startup: 30, damage: 24, postureDmg: 34, deflectPosture: 20, range: 3.4 },
+    sweep: { startup: 32, damage: 30, range: 3.6 },
+    thrust: { startup: 38, damage: 30, range: 3.9 },
+  },
+};
+const bruteStrings = {
+  smash: { moves: ['overhead'], branch: [['slashC', 1.5], ['sweep', 1], ['stop', 1.5]], range: [0, 3.6], weight: 3 },
+  thrust: { moves: ['thrust'], range: [2.6, 7.0], weight: 1, perilous: true },
+  sweep: { moves: ['sweep'], range: [0, 3.4], weight: 1, perilous: true },
+  counter: { moves: ['slashC'], range: [0, 99], weight: 0 },
+};
+config.brute = { ...deepMerge(JSON.parse(JSON.stringify(config.boss)), bruteOverrides), strings: bruteStrings };
+
+// ----------------------------------------------------------------------------
+//  Stealth (Milestone 3). Enemies fill an awareness meter while they can see you:
+//  0 = unaware, suspicious at `suspiciousAt`, alerted at 1.
+// ----------------------------------------------------------------------------
+config.stealth = {
+  sightRange: 16, // metres an unaware enemy can see
+  sightAngle: 110, // full width of the vision cone in degrees
+  alertedSightRange: 22,
+  closeSense: 1.6, // he notices you inside this radius from any side
+  fillPerSecond: 1.3, // meter fill per second at point-blank (falls off with distance)
+  drainPerSecond: 0.25, // meter drain per second when he can't see you
+  suspiciousAt: 0.3,
+  crouchMult: 0.55, // fill multiplier while crouching
+  crouchRangeMult: 0.7, // sight range multiplier while crouching
+  grassStandingMult: 0.5, // fill multiplier when standing in tall grass
+  grassHideRange: 2.2, // crouched in tall grass you are invisible beyond this distance
+  hearRange: 4.5, // running (not crouched) inside this range is heard through walls
+  hearPerSecond: 0.5,
+  shoutRadius: 12, // an alerted enemy alerts others this close
+  loseTrackFrames: 300, // alerted enemy gives up after not seeing you this long...
+  searchFrames: 420, // ...then searches around your last position this long before going home
+  killRange: 1.9, // stealth deathblow reach from behind / beside
+  behindAngle: 100, // you are "behind" a suspicious enemy if outside this frontal angle
+  plungeRange: 2.2, // horizontal reach of a deathblow from above
+  plungeHeight: 1.2, // you must be at least this high above him
+  checkpointRadius: 2.2,
+};

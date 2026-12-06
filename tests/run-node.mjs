@@ -3,8 +3,9 @@ import { config } from '../src/config.js';
 import { createSim, stepSim, forceBossString, hashSim } from '../src/core/sim.js';
 import { makeInput } from '../src/core/inputFrame.js';
 import { scenarios } from './scenarios.js';
+import { alert } from '../src/stealth/perception.js';
 
-const api = { config, createSim, stepSim, forceBossString, hashSim, makeInput };
+const api = { config, createSim, stepSim, forceBossString, hashSim, makeInput, alert };
 let failed = 0;
 for (const t of scenarios(api)) {
   try { t.fn(); console.log('  ok   ' + t.name); }

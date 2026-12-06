@@ -1,0 +1,165 @@
+// Level layout as pure data + deterministic height functions. Shared by the simulation
+// (collision, ground height, line of sight) and the renderer, so they can never disagree.
+//
+//   z  -160 ........ -72 ............ -33 ......... -12 ...... 9 .... 27
+//      hillside path  | outer grounds  |  courtyard  |  dojo    | garden
+//      stream+bridge  gate  tower,shrine  low wall     door        (phase 2)
+import { config } from '../config.js';
+
+// ---- deterministic value noise -------------------------------------------------
+function hash(ix, iz) {
+  let h = Math.imul(ix, 374761393) + Math.imul(iz, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function noise(x, z) {
+  const ix = Math.floor(x), iz = Math.floor(z);
+  const fx = x - ix, fz = z - iz;
+  const u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+  const a = hash(ix, iz), b = hash(ix + 1, iz), c = hash(ix, iz + 1), d = hash(ix + 1, iz + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+const smooth = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+
+// ---- layout ---------------------------------------------------------------------
+export const LEVEL = {
+  bounds: [-40, -160, 40, 28],
+  compound: [-30.5, -72.5, 30.5, 28], // flattened to y = 0
+  gateHalf: 3,
+  outerWallZ: -72,
+  innerWallZ: -33,
+  streamZ: -110,
+  streamHalf: 2.2,
+  bridgeHalf: 1.6,
+  spawn: { z: -152, yaw: 0 },
+  tower: { x: -18, z: -55, half: 1.8, height: 4.2, ramp: { x: -18, half: 0.75, z0: -62.5, z1: -56.8 } },
+  shrine: { id: 'shrine', x: 20, z: -64 },
+  grass: [
+    // [x, z, radius] tall grass patches you can hide in when crouched
+    [6, -92, 6], [-10, -126, 7], [10, -142, 6], [-20, -100, 5], [18, -118, 5], [-6, -84, 4.5],
+    [-12, -62, 4.5], [8, -48, 5.5], [24, -40, 4], [-24, -40, 4.5], [14, -66, 3.5],
+  ],
+  rocks: [[-14, -88, 1.6], [15, -96, 1.3], [-25, -132, 2.2], [24, -145, 1.8], [3, -120, 1.0], [-30, -80, 2.0], [28, -104, 1.6]],
+  trees: [], // filled below (pines along the hillside edges)
+  enemies: [
+    { kind: 'guard', x: -24, z: -55, yaw: Math.PI / 2, patrol: [[-24, -55], [-10, -55]] }, // walks under the watchtower
+    { kind: 'guard', x: 20, z: -44, yaw: Math.PI, patrol: [[20, -44], [20, -60], [8, -60]] },
+    { kind: 'guard', x: 0, z: -37, yaw: Math.PI, patrol: [[0, -37]] }, // watches the inner gate
+    { kind: 'brute', x: 0, z: -22, yaw: Math.PI, patrol: [[0, -22]] },
+    { kind: 'boss', x: 0, z: 3, yaw: Math.PI, patrol: [[0, 3]], dormant: true }, // waits in the dojo
+  ],
+};
+for (let i = 0; i < 60; i++) {
+  const z = -158 + i * 1.45;
+  const side = i % 2 ? 1 : -1;
+  const x = side * (27 + hash(i, 3) * 11);
+  LEVEL.trees.push([x, z, 0.45]);
+}
+
+export const pathX = (z) => (z < -72 ? 7 * Math.sin((z + 72) * 0.045) : 0);
+export const bridgeX = () => pathX(LEVEL.streamZ);
+
+function terrainRaw(x, z) {
+  let h = 3.2 * noise(x * 0.035 + 10, z * 0.035) + 1.2 * noise(x * 0.12, z * 0.12 + 5) - 2;
+  h += Math.max(0, -72 - z) * 0.05; // the hill rises to the south
+  // carve the path: flatter and slightly lower along it
+  const dp = Math.abs(x - pathX(z));
+  h -= (1 - smooth(1.5, 5, dp)) * 0.5;
+  // stream channel
+  const ds = Math.abs(z - LEVEL.streamZ);
+  h -= (1 - smooth(0, 4.5, ds)) * 1.6;
+  return h;
+}
+
+// Natural terrain height (no platforms). Flat 0 inside the compound, blended outside.
+export function terrainHeight(x, z) {
+  const [x0, z0, x1, z1] = LEVEL.compound;
+  const dx = Math.max(x0 - x, 0, x - x1), dz = Math.max(z0 - z, 0, z - z1);
+  const d = Math.hypot(dx, dz);
+  if (d <= 0) return 0;
+  return terrainRaw(x, z) * smooth(0, 10, d);
+}
+
+// Raised walkable surfaces: watchtower top, its stairs, the bridge deck.
+export function platforms() {
+  const T = LEVEL.tower, r = T.ramp, bx = bridgeX();
+  const deckY = Math.max(terrainHeight(bx, LEVEL.streamZ - 4.5), terrainHeight(bx, LEVEL.streamZ + 4.5)) + 0.15;
+  return [
+    { x0: T.x - T.half, z0: T.z - T.half, x1: T.x + T.half, z1: T.z + T.half, y0: T.height, y1: T.height, tag: 'tower' },
+    { x0: r.x - r.half, z0: r.z0, x1: r.x + r.half, z1: r.z1, y0: 0, y1: T.height, tag: 'stairs' }, // rises along +z
+    { x0: bx - LEVEL.bridgeHalf, z0: LEVEL.streamZ - 4.5, x1: bx + LEVEL.bridgeHalf, z1: LEVEL.streamZ + 4.5, y0: deckY, y1: deckY, arch: 0.5, tag: 'bridge' },
+  ];
+}
+
+// Ground height under (x, z) for a body currently at height y: a platform only counts if you
+// are already (nearly) at its level, so you can walk underneath the watchtower.
+export function groundAt(x, z, y = 0, plats = null) {
+  let g = terrainHeight(x, z);
+  for (const p of plats || platforms()) {
+    if (x < p.x0 || x > p.x1 || z < p.z0 || z > p.z1) continue;
+    let py = p.y0 + (p.y1 - p.y0) * ((z - p.z0) / (p.z1 - p.z0));
+    if (p.arch) py += p.arch * Math.sin(Math.PI * (z - p.z0) / (p.z1 - p.z0));
+    if (y >= py - 0.6 && py > g) g = py;
+  }
+  return g;
+}
+
+// ---- world collision data for a mode ----------------------------------------------
+// boxes: axis-aligned blockers {x0,z0,x1,z1,tag}; circles: {x,z,r}.
+export function buildWorld(mode = 'duel') {
+  const A = config.arena;
+  const [rx0, rz0, rx1, rz1] = A.room;
+  const [gx0, , gx1, gz1] = A.garden;
+  const t = 0.3;
+  const boxes = [];
+  const circles = A.pillars.map(([x, z]) => ({ x, z, r: A.pillarRadius }));
+  const box = (x0, z0, x1, z1, tag = 'wall') => boxes.push({ x0, z0, x1, z1, tag });
+  const level = mode === 'level';
+  // dojo shell
+  box(rx0 - t, rz0 - t, rx0, rz1 + t, 'dojo'); // west
+  box(rx1, rz0 - t, rx1 + t, rz1 + t, 'dojo'); // east
+  box(rx0, rz1, rx1, rz1 + t, 'backWall'); // breaks in phase 2
+  if (level) {
+    box(rx0, rz0 - t, -1.3, rz0, 'dojo'); box(1.3, rz0 - t, rx1, rz0, 'dojo'); // front wall with door
+    box(-1.3, rz0 - t, 1.3, rz0, 'door'); // only solid once the boss fight starts
+  } else {
+    box(rx0, rz0 - t, rx1, rz0, 'dojo'); // closed front wall
+  }
+  // solid buildings flanking the dojo, and the garden walls
+  box(rx1 + t, rz0 - t, gx1 + 0.5, A.garden[1], 'flank');
+  box(gx0 - 0.5, rz0 - t, rx0 - t, A.garden[1], 'flank');
+  box(gx0 - 0.5, A.garden[1], gx0, gz1 + 0.5, 'garden');
+  box(gx1, A.garden[1], gx1 + 0.5, gz1 + 0.5, 'garden');
+  box(gx0 - 0.5, gz1, gx1 + 0.5, gz1 + 0.5, 'garden');
+  const rocks = A.gardenRocks.map(([x, z, r]) => ({ x, z, r, tag: 'gardenRock' }));
+  circles.push(...rocks);
+
+  let bounds = [gx0 - 0.5, rz0 - t, gx1 + 0.5, gz1 + 0.5];
+  if (level) {
+    const L = LEVEL;
+    bounds = L.bounds.slice();
+    const W = 30, g = L.gateHalf;
+    // flanking blocks reach the compound side walls
+    box(gx1 + 0.5, rz0 - t, W, gz1 + 0.5, 'flank'); box(-W, rz0 - t, gx0 - 0.5, gz1 + 0.5, 'flank');
+    // compound walls
+    box(-W - 0.5, L.outerWallZ - 0.5, -g, L.outerWallZ, 'outer'); box(g, L.outerWallZ - 0.5, W + 0.5, L.outerWallZ, 'outer');
+    box(-W - 0.5, L.outerWallZ, -W, rz0, 'outer'); box(W, L.outerWallZ, W + 0.5, rz0, 'outer');
+    box(-W, L.innerWallZ - 0.3, -g, L.innerWallZ, 'inner'); box(g, L.innerWallZ - 0.3, W, L.innerWallZ, 'inner');
+    // stream, except under the bridge
+    const bx = bridgeX();
+    box(L.bounds[0], L.streamZ - L.streamHalf, bx - L.bridgeHalf, L.streamZ + L.streamHalf, 'stream');
+    box(bx + L.bridgeHalf, L.streamZ - L.streamHalf, L.bounds[2], L.streamZ + L.streamHalf, 'stream');
+    // watchtower legs + the shrine
+    const T = L.tower;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) circles.push({ x: T.x + sx * (T.half - 0.2), z: T.z + sz * (T.half - 0.2), r: 0.22 });
+    circles.push({ x: L.shrine.x, z: L.shrine.z + 1.2, r: 0.9 });
+    for (const [x, z, r] of L.rocks) circles.push({ x, z, r });
+    for (const [x, z, r] of L.trees) circles.push({ x, z, r });
+  }
+  return { mode, bounds, boxes, circles, plats: level ? platforms() : [], grass: level ? LEVEL.grass : [], wallBroken: false, doorSealed: false };
+}
+
+export function inGrass(world, x, z) {
+  for (const [gx, gz, r] of world.grass) if ((x - gx) ** 2 + (z - gz) ** 2 < r * r) return true;
+  return false;
+}

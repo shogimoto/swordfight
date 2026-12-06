@@ -96,6 +96,28 @@ const EXACT = {
   'difficulty.easy.playerPostureTakenMult': 'Easy mode: posture you take from blocks, deflects and hits is multiplied by this.',
   'difficulty.easy.bossPostureTakenMult': 'Easy mode: posture he takes from your deflects, counters and hits is multiplied by this.',
   'difficulty.easy.attackChanceMult': 'Easy mode: his attack chance is multiplied by this (lower = more breathing room).',
+  'boss.patrolSpeed': 'Walking speed on his rounds while unaware.',
+  'stealth.sightRange': 'How far an unaware enemy can see you (metres).',
+  'stealth.sightAngle': 'Width of his vision cone in degrees. Outside it he cannot see you (until alerted).',
+  'stealth.alertedSightRange': 'How far he keeps track of you once alerted.',
+  'stealth.closeSense': 'Inside this distance he senses you from any side.',
+  'stealth.fillPerSecond': 'How fast his awareness meter fills when he sees you up close. Lower = more forgiving stealth.',
+  'stealth.drainPerSecond': 'How fast the meter drains when he loses sight of you.',
+  'stealth.suspiciousAt': 'Meter level where he turns suspicious (yellow ?) and investigates.',
+  'stealth.crouchMult': 'Meter fill multiplier while you crouch.',
+  'stealth.crouchRangeMult': 'Sight range multiplier while you crouch.',
+  'stealth.grassStandingMult': 'Meter fill multiplier when you stand in tall grass.',
+  'stealth.grassHideRange': 'Crouched in tall grass, you are invisible beyond this distance.',
+  'stealth.hearRange': 'Running (not crouched) inside this range is heard, even through walls.',
+  'stealth.hearPerSecond': 'Meter fill per second from hearing you run nearby.',
+  'stealth.shoutRadius': 'When one enemy is alerted, others this close join in.',
+  'stealth.loseTrackFrames': 'Frames out of sight before an alerted enemy loses you and starts searching.',
+  'stealth.searchFrames': 'Frames he searches your last known spot before going back to his rounds.',
+  'stealth.killRange': 'Reach of a stealth deathblow from behind (or on an unaware enemy).',
+  'stealth.behindAngle': 'A suspicious enemy can be stealth-killed only from outside this frontal angle.',
+  'stealth.plungeRange': 'Horizontal reach of a plunging deathblow from above.',
+  'stealth.plungeHeight': 'How far above him you must be for a plunging deathblow.',
+  'stealth.checkpointRadius': 'How close you must walk to the shrine to rest there (checkpoint + full heal).',
   'camera.distance': 'Camera distance behind you (free camera).',
   'camera.height': 'Camera height (free camera).',
   'camera.lockDistance': 'Camera distance while locked on.',
@@ -152,6 +174,7 @@ export function describeConfig(path, config) {
   let key = path.join('.');
   if (key.startsWith('trainee.')) key = 'boss.' + key.slice(8); // same meaning
   if (key.startsWith('boss2.')) key = 'boss.' + key.slice(6); // phase 2
+  for (const k of ['guard.', 'brute.']) if (key.startsWith(k)) key = 'boss.' + key.slice(k.length);
   let tip = EXACT[key];
   if (!tip) for (const [pat, t] of Object.entries(PATTERNS)) if (match(pat, key.split('.'))) { tip = t; break; }
   // nicer labels for mix-up weights: "branch → slashC"

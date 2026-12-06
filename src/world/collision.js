@@ -1,48 +1,40 @@
-// Simulation-side world collision: circle bodies vs. the dojo's walkable rectangles and round
-// obstacles (pillars, garden rocks). Pure data, shared by the renderer (camera) and the simulation.
-// Phase 2 sets sim.wallBroken, which opens the veranda + garden.
+// Simulation-side world collision against the data from world/level.js:
+// a bounds rectangle, axis-aligned wall boxes and round obstacles. Also used by the camera
+// (rayFree) and by enemy line of sight (lineOfSight). Pure: no Three.js.
 import { config } from '../config.js';
 
-export function pillarList(wallBroken = false) {
-  const A = config.arena;
-  const list = A.pillars.map(([x, z]) => ({ x, z, r: A.pillarRadius }));
-  if (wallBroken) for (const [x, z, r] of A.gardenRocks) list.push({ x, z, r });
-  return list;
-}
-
-export function regions(wallBroken = false) {
-  const A = config.arena;
-  return wallBroken ? [A.room, A.veranda, A.garden] : [A.room];
-}
-
-function inRect(x, z, r, pad) {
-  return x >= r[0] + pad && x <= r[2] - pad && z >= r[1] + pad && z <= r[3] - pad;
-}
-
-// Is a point at least `pad` away from walls and obstacles?
-export function pointFree(x, z, pad, wallBroken = false) {
-  if (!regions(wallBroken).some((r) => inRect(x, z, r, pad))) return false;
-  for (const pl of pillarList(wallBroken)) if (Math.hypot(x - pl.x, z - pl.z) < pl.r + pad) return false;
+export function activeBox(world, b) {
+  if (b.tag === 'backWall') return !world.wallBroken;
+  if (b.tag === 'door') return world.doorSealed;
   return true;
 }
 
-export function collideWorld(body, radius, wallBroken = false) {
+export function collideWorld(body, radius, world) {
   const p = body.pos;
-  const rs = regions(wallBroken);
-  if (!rs.some((r) => inRect(p.x, p.z, r, radius))) {
-    let best = null, bd = Infinity;
-    for (const r of rs) {
-      const x = Math.min(Math.max(p.x, r[0] + radius), r[2] - radius);
-      const z = Math.min(Math.max(p.z, r[1] + radius), r[3] - radius);
-      const d = (x - p.x) ** 2 + (z - p.z) ** 2;
-      if (d < bd) { bd = d; best = [x, z]; }
+  const B = world.bounds;
+  p.x = Math.min(Math.max(p.x, B[0] + radius), B[2] - radius);
+  p.z = Math.min(Math.max(p.z, B[1] + radius), B[3] - radius);
+  for (const b of world.boxes) {
+    if (!activeBox(world, b)) continue;
+    const cx = Math.min(Math.max(p.x, b.x0), b.x1), cz = Math.min(Math.max(p.z, b.z0), b.z1);
+    const dx = p.x - cx, dz = p.z - cz, d2 = dx * dx + dz * dz;
+    if (d2 >= radius * radius) continue;
+    if (d2 > 1e-10) {
+      const d = Math.sqrt(d2);
+      p.x = cx + (dx / d) * radius; p.z = cz + (dz / d) * radius;
+    } else {
+      // centre inside the box: push out along the shallowest axis
+      const pen = [p.x - b.x0, b.x1 - p.x, p.z - b.z0, b.z1 - p.z];
+      const m = Math.min(...pen);
+      if (m === pen[0]) p.x = b.x0 - radius; else if (m === pen[1]) p.x = b.x1 + radius;
+      else if (m === pen[2]) p.z = b.z0 - radius; else p.z = b.z1 + radius;
     }
-    p.x = best[0]; p.z = best[1];
   }
-  for (const pl of pillarList(wallBroken)) {
-    const dx = p.x - pl.x, dz = p.z - pl.z;
-    const dd = Math.hypot(dx, dz), min = pl.r + radius;
-    if (dd < min && dd > 1e-6) { p.x = pl.x + (dx / dd) * min; p.z = pl.z + (dz / dd) * min; }
+  for (const c of world.circles) {
+    if (c.tag === 'gardenRock' && !world.wallBroken) continue;
+    const dx = p.x - c.x, dz = p.z - c.z;
+    const dd = Math.hypot(dx, dz), min = c.r + radius;
+    if (dd < min && dd > 1e-6) { p.x = c.x + (dx / dd) * min; p.z = c.z + (dz / dd) * min; }
   }
 }
 
@@ -56,13 +48,44 @@ export function separate(a, ra, b, rb, shareA = 0.5) {
   b.pos.x -= nx * push * (1 - shareA); b.pos.z -= nz * push * (1 - shareA);
 }
 
-// March a ray from o along unit (dx,dz) and return how far it can go before hitting a wall/pillar.
-export function rayFree(o, d, len, pad, wallBroken = false) {
-  const step = 0.08;
+// Is a point at least `pad` away from walls and obstacles?
+export function pointFree(world, x, z, pad, includeCircles = true) {
+  const B = world.bounds;
+  if (x < B[0] + pad || x > B[2] - pad || z < B[1] + pad || z > B[3] - pad) return false;
+  for (const b of world.boxes) {
+    if (!activeBox(world, b) || b.tag === 'stream') continue;
+    if (x > b.x0 - pad && x < b.x1 + pad && z > b.z0 - pad && z < b.z1 + pad) return false;
+  }
+  if (includeCircles) for (const c of world.circles) if (Math.hypot(x - c.x, z - c.z) < c.r + pad) return false;
+  return true;
+}
+
+// March a ray from o along unit (dx,dz); how far can it go before hitting something?
+export function rayFree(world, o, d, len, pad) {
+  const step = 0.1;
   let t = 0;
   while (t + step <= len) {
-    if (!pointFree(o.x + d.x * (t + step), o.z + d.z * (t + step), pad, wallBroken)) return t;
+    if (!pointFree(world, o.x + d.x * (t + step), o.z + d.z * (t + step), pad)) return t;
     t += step;
   }
   return len;
 }
+
+// Line of sight between two points: walls block, thin obstacles (pillars, trees) only if wide.
+export function lineOfSight(world, a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 0.5) return true;
+  const ux = dx / len, uz = dz / len;
+  for (let t = 0.4; t < len - 0.4; t += 0.35) {
+    const x = a.x + ux * t, z = a.z + uz * t;
+    for (const w of world.boxes) {
+      if (!activeBox(world, w) || w.tag === 'stream') continue;
+      if (x > w.x0 && x < w.x1 && z > w.z0 && z < w.z1) return false;
+    }
+    for (const c of world.circles) if (c.r > 0.8 && Math.hypot(x - c.x, z - c.z) < c.r * 0.8) return false;
+  }
+  return true;
+}
+
+export { config };

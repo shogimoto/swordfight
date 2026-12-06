@@ -12,18 +12,21 @@ import { config } from '../config.js';
 import { DT, DEG, turnToward, yawTo, dist2D } from '../core/math.js';
 import { createStats, regenPosture } from '../combat/stats.js';
 import { resolveOpponentCfg } from '../combat/difficulty.js';
+import { updateCalm } from '../stealth/perception.js';
 
-export function createBoss(x = 0, z = 4, opponent = 'boss', difficulty = 'normal') {
+export function createBoss(x = 0, z = 4, opponent = 'boss', difficulty = 'normal', opts = {}) {
   const c = resolveOpponentCfg(opponent, difficulty);
+  const yaw = opts.yaw ?? Math.PI;
   const b = {
-    kind: 'boss',
+    id: opts.id ?? 0,
+    kind: opponent,
     opponent,
     cfgName: opponent, // becomes e.g. 'boss2' in phase 2
     difficulty,
     pos: { x, y: 0, z },
-    prev: { x, y: 0, z, yaw: Math.PI },
-    yaw: Math.PI,
-    state: 'idle',
+    prev: { x, y: 0, z, yaw },
+    yaw,
+    state: opts.dormant ? 'dormant' : opts.awareness && opts.awareness !== 'alerted' ? 'patrol' : 'idle',
     t: 0,
     stun: 0,
     stats: createStats(c.maxVitality, c.maxPosture),
@@ -45,6 +48,17 @@ export function createBoss(x = 0, z = 4, opponent = 'boss', difficulty = 'normal
     lastBlockAt: -1e9,
     forcedBranch: null, // tests: force the mix-up choice
     retaliate: false,
+    // stealth (Milestone 3)
+    perceptive: !!opts.perceptive, // false = always knows where you are (duels) or dormant
+    awareness: opts.awareness || 'alerted', // unaware | suspicious | searching | alerted
+    meter: opts.awareness && opts.awareness !== 'alerted' ? 0 : 1,
+    unseen: 0,
+    lastSeen: { x, z },
+    patrol: opts.patrol || [[x, z]],
+    patrolIdx: 0,
+    wait: 0,
+    homeYaw: yaw,
+    searchT: 0,
   };
   // Live lookup so tweak-panel edits (and Easy-mode rebuilds) apply immediately.
   Object.defineProperty(b, 'cfg', { get() { return resolveOpponentCfg(b.cfgName, b.difficulty); }, enumerable: false });
@@ -131,8 +145,11 @@ function face(b, p, degPerSec) {
   b.yaw = turnToward(b.yaw, yawTo(b.pos.x, b.pos.z, p.pos.x, p.pos.z), degPerSec * DEG * DT);
 }
 
-export function updateBoss(sim) {
-  const b = sim.boss, p = sim.player;
+export function updateBoss(sim) { updateEnemy(sim, sim.boss); }
+
+export function updateEnemy(sim, b) {
+  const p = sim.player;
+  if (b.state === 'dead') return;
   const c = b.cfg, ai = c.ai;
   const d = dist2D(b.pos, p.pos);
 
@@ -144,9 +161,25 @@ export function updateBoss(sim) {
 
   b.t++;
   switch (b.state) {
+    case 'dormant':
+    case 'patrol':
+    case 'investigate':
+    case 'search':
+      updateCalm(sim, b);
+      break;
     case 'idle':
     case 'approach':
     case 'strafe': {
+      if (b.perceptive && b.unseen > 45) {
+        // lost sight of you: head for where he last saw you instead of homing in
+        const ls = b.lastSeen;
+        if (dist2D(b.pos, ls) > 0.6) {
+          b.yaw = turnToward(b.yaw, yawTo(b.pos.x, b.pos.z, ls.x, ls.z), c.turnRate * DEG * DT);
+          b.pos.x += Math.sin(b.yaw) * c.walkSpeed * DT; b.pos.z += Math.cos(b.yaw) * c.walkSpeed * DT;
+          b.walking = c.walkSpeed;
+        }
+        break;
+      }
       face(b, p, c.turnRate);
       if (b.state === 'approach') {
         const sp = d > ai.midRange ? c.runSpeed : c.walkSpeed;
@@ -213,7 +246,9 @@ export function updateBoss(sim) {
         b.deathblows++;
         if (b.deathblows >= c.deathblowsToKill) {
           setState(b, 'dead');
-          sim.events.push({ type: 'bossDefeated' });
+          b.moveName = null;
+          if (b.kind === 'boss' || b.kind === 'trainee') sim.events.push({ type: 'bossDefeated' });
+          else sim.events.push({ type: 'enemyKilled', id: b.id, kind: b.kind });
         } else {
           b.phase++;
           const next = b.opponent + b.phase;
@@ -223,9 +258,10 @@ export function updateBoss(sim) {
           b.stats.vitality = b.stats.maxVitality;
           b.stats.posture = 0;
           setState(b, 'rest', 90);
-          sim.events.push({ type: 'phase', phase: b.phase });
+          b.awareness = 'alerted'; b.meter = 1;
+          sim.events.push({ type: 'phase', phase: b.phase, id: b.id, kind: b.kind });
           if (b.phase === 2 && b.opponent === 'boss') {
-            sim.wallBroken = true;
+            sim.world.wallBroken = true;
             sim.events.push({ type: 'wallBreak' });
           }
         }

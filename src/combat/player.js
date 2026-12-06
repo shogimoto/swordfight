@@ -3,6 +3,7 @@ import { config } from '../config.js';
 import { DT, DEG, turnToward, wrapAngle, yawTo, dist2D } from '../core/math.js';
 import { consume, peek, clearBuffer } from '../core/inputBuffer.js';
 import { createStats, regenPosture } from './stats.js';
+import { focusEnemy, lockedTarget, nearestEnemy, pickLockTarget, deathblowTarget, stealthTarget } from './targets.js';
 
 export function createPlayer(x = 0, z = -5) {
   const c = config.player;
@@ -25,6 +26,11 @@ export function createPlayer(x = 0, z = -5) {
     dodgeForward: false,
     jumpKickUntil: -1e9,
     lockOn: false,
+    lockId: -1,
+    groundY: 0,
+    jumpKickTarget: -1,
+    grabbedBy: -1,
+    targetId: -1, // deathblow / stealth-kill victim
     crouch: false,
     moveAmount: 0, // 0..1 for animation
     stun: 0,
@@ -44,7 +50,7 @@ export function isGuarding(p) {
 export function isInvulnerable(p) {
   const d = config.player.dodge;
   if (p.state === 'dodge') return p.t >= d.invulnFrom && p.t <= d.invulnTo;
-  return p.state === 'deathblow' || p.state === 'mikiri' || p.state === 'dead';
+  return p.state === 'deathblow' || p.state === 'stealthKill' || p.state === 'mikiri' || p.state === 'dead';
 }
 
 export function currentAttack(p) {
@@ -77,19 +83,23 @@ function startAttack(sim, p, combo) {
   p.combo = combo;
   p.hitDone = false;
   setState(p, 'attack');
-  if (p.lockOn) p.yaw = yawTo(p.pos.x, p.pos.z, sim.boss.pos.x, sim.boss.pos.z);
+  const tg = lockedTarget(sim);
+  if (tg) p.yaw = yawTo(p.pos.x, p.pos.z, tg.pos.x, tg.pos.z);
   sim.events.push({ type: 'swing', who: 'player', combo });
 }
 
 function startDodge(sim, p, mv) {
-  const boss = sim.boss;
+  const boss = focusEnemy(sim);
   let dx, dz;
   if (mv.len > 0.2) { dx = mv.x / mv.len; dz = mv.z / mv.len; }
   else { dx = -Math.sin(p.yaw); dz = -Math.cos(p.yaw); } // neutral = backstep
   p.dodgeDir = { x: dx, z: dz };
-  const toBoss = yawTo(p.pos.x, p.pos.z, boss.pos.x, boss.pos.z);
-  const dot = dx * Math.sin(toBoss) + dz * Math.cos(toBoss);
-  p.dodgeForward = dot >= config.player.dodge.forwardDot && dist2D(p.pos, boss.pos) < 8;
+  p.dodgeForward = false;
+  if (boss) {
+    const toBoss = yawTo(p.pos.x, p.pos.z, boss.pos.x, boss.pos.z);
+    const dot = dx * Math.sin(toBoss) + dz * Math.cos(toBoss);
+    p.dodgeForward = dot >= config.player.dodge.forwardDot && dist2D(p.pos, boss.pos) < 8;
+  }
   setState(p, 'dodge');
   sim.events.push({ type: 'dodge', forward: p.dodgeForward });
 }
@@ -101,15 +111,34 @@ function startJump(sim, p) {
 }
 
 function canDeathblow(sim, p) {
-  const b = sim.boss;
-  return b.state === 'broken' && dist2D(p.pos, b.pos) <= config.player.deathblow.range;
+  return !!deathblowTarget(sim) || !!stealthTarget(sim, false);
 }
 
 function startDeathblow(sim, p) {
-  const b = sim.boss;
+  const b = deathblowTarget(sim);
+  if (!b) { startStealthKill(sim, p, stealthTarget(sim, false), false); return; }
   p.yaw = yawTo(p.pos.x, p.pos.z, b.pos.x, b.pos.z);
+  p.targetId = b.id;
   setState(p, 'deathblow', config.player.deathblow.frames);
-  sim.onDeathblow(sim);
+  sim.onDeathblow(sim, b);
+}
+
+function startStealthKill(sim, p, e, aerial) {
+  p.yaw = yawTo(p.pos.x, p.pos.z, e.pos.x, e.pos.z);
+  p.targetId = e.id;
+  if (aerial) {
+    // land just in front of his back, blade first
+    const a = yawTo(e.pos.x, e.pos.z, p.pos.x, p.pos.z);
+    p.pos.x = e.pos.x + Math.sin(a) * 0.9; p.pos.z = e.pos.z + Math.cos(a) * 0.9;
+    p.pos.y = e.pos.y; p.vy = 0;
+  }
+  setState(p, 'stealthKill', Math.round(config.player.deathblow.frames * 0.85));
+  sim.onStealthKill(sim, e, aerial);
+}
+
+function faceTarget(sim, p, degPerSec) {
+  const tg = lockedTarget(sim);
+  if (tg) p.yaw = turnToward(p.yaw, yawTo(p.pos.x, p.pos.z, tg.pos.x, tg.pos.z), degPerSec * DEG * DT);
 }
 
 // Grounded actions available from neutral-ish states. Returns true if an action started.
@@ -125,8 +154,9 @@ function tryGroundActions(sim, p, mv, { allowDeflect = true } = {}) {
 
 function faceAndMove(sim, p, mv, speed) {
   const turn = config.player.turnRate * DEG * DT;
-  if (p.lockOn) {
-    p.yaw = turnToward(p.yaw, yawTo(p.pos.x, p.pos.z, sim.boss.pos.x, sim.boss.pos.z), turn);
+  const tg = lockedTarget(sim);
+  if (tg) {
+    p.yaw = turnToward(p.yaw, yawTo(p.pos.x, p.pos.z, tg.pos.x, tg.pos.z), turn);
   } else if (mv.len > 0.1) {
     p.yaw = turnToward(p.yaw, Math.atan2(mv.x, mv.z), turn);
   }
@@ -147,10 +177,17 @@ export function updatePlayer(sim, input) {
 
   if (consume(buf, 'lockon', f)) {
     if (p.lockOn) p.lockOn = false;
-    else if (sim.boss.state !== 'dead' && dist2D(p.pos, sim.boss.pos) <= config.camera.lockOnRange) p.lockOn = true;
+    else {
+      const e = pickLockTarget(sim, input.camYaw);
+      if (e) { p.lockOn = true; p.lockId = e.id; }
+    }
     sim.events.push({ type: 'lockon', on: p.lockOn });
   }
-  if (sim.boss.state === 'dead') p.lockOn = false;
+  if (p.lockOn && !lockedTarget(sim)) {
+    // target died: hop to the next one fighting you, if any
+    const next = nearestEnemy(sim, p.pos, (e) => e.awareness === 'alerted' && dist2D(p.pos, e.pos) < config.camera.lockOnRange);
+    if (next) p.lockId = next.id; else p.lockOn = false;
+  }
 
   p.t++;
   switch (p.state) {
@@ -189,10 +226,9 @@ export function updatePlayer(sim, input) {
       const activeEnd = a.startup + a.active;
       const total = activeEnd + a.recovery;
       if (p.t <= activeEnd) {
-        if (p.t <= a.startup && p.lockOn) {
-          p.yaw = turnToward(p.yaw, yawTo(p.pos.x, p.pos.z, sim.boss.pos.x, sim.boss.pos.z), 540 * DEG * DT);
-        }
-        const close = dist2D(p.pos, sim.boss.pos) < c.radius + sim.boss.cfg.radius + 0.9;
+        if (p.t <= a.startup) faceTarget(sim, p, 540);
+        const near = nearestEnemy(sim, p.pos);
+        const close = near && dist2D(p.pos, near.pos) < c.radius + near.cfg.radius + 0.9;
         if (!close) {
           p.pos.x += Math.sin(p.yaw) * a.lunge * DT;
           p.pos.z += Math.cos(p.yaw) * a.lunge * DT;
@@ -211,7 +247,7 @@ export function updatePlayer(sim, input) {
       const sp = d.speed * (0.35 + 0.95 * k);
       p.pos.x += p.dodgeDir.x * sp * DT;
       p.pos.z += p.dodgeDir.z * sp * DT;
-      if (p.lockOn) p.yaw = turnToward(p.yaw, yawTo(p.pos.x, p.pos.z, sim.boss.pos.x, sim.boss.pos.z), 720 * DEG * DT);
+      faceTarget(sim, p, 720);
       if (p.t >= d.frames) { setState(p, 'free'); tryGroundActions(sim, p, mv); }
       break;
     }
@@ -224,13 +260,17 @@ export function updatePlayer(sim, input) {
         const sp = (p.lockOn ? c.lockedMoveSpeed : c.moveSpeed) * j.airControl;
         p.pos.x += mv.x * sp * DT;
         p.pos.z += mv.z * sp * DT;
-        if (f <= p.jumpKickUntil && dist2D(p.pos, sim.boss.pos) <= c.jumpKick.range && consume(buf, 'jump', f)) {
-          sim.onJumpKick(sim);
+        const kt = sim.enemies[p.jumpKickTarget];
+        if (f <= p.jumpKickUntil && kt && dist2D(p.pos, kt.pos) <= c.jumpKick.range && consume(buf, 'jump', f)) {
+          sim.onJumpKick(sim, kt);
+        } else if (p.vy < 0 && peek(buf, 'attack', f)) {
+          const victim = stealthTarget(sim, true);
+          if (victim) { consume(buf, 'attack', f); startStealthKill(sim, p, victim, true); break; }
         }
       }
-      if (p.lockOn) p.yaw = turnToward(p.yaw, yawTo(p.pos.x, p.pos.z, sim.boss.pos.x, sim.boss.pos.z), 720 * DEG * DT);
-      if (p.pos.y <= 0 && p.vy < 0) {
-        p.pos.y = 0; p.vy = 0;
+      faceTarget(sim, p, 720);
+      if (p.pos.y <= p.groundY && p.vy < 0) {
+        p.pos.y = p.groundY; p.vy = 0;
         setState(p, 'land', j.landingLag);
         sim.events.push({ type: 'land' });
       }
@@ -238,7 +278,7 @@ export function updatePlayer(sim, input) {
     }
     case 'grabbed': {
       // held, then thrown away from him
-      const b = sim.boss;
+      const b = sim.enemies[p.grabbedBy] || sim.boss;
       const k = p.t / p.stun;
       if (k > 0.45 && k < 0.65) {
         const a = yawTo(b.pos.x, b.pos.z, p.pos.x, p.pos.z);
@@ -252,10 +292,10 @@ export function updatePlayer(sim, input) {
     case 'guardbroken':
     case 'recoil':
     case 'mikiri':
+    case 'stealthKill':
     case 'deathblow': {
-      if (p.state === 'mikiri' || p.state === 'deathblow') {
-        if (p.state === 'deathblow') p.yaw = yawTo(p.pos.x, p.pos.z, sim.boss.pos.x, sim.boss.pos.z);
-      }
+      const victim = sim.enemies[p.targetId];
+      if ((p.state === 'deathblow' || p.state === 'stealthKill') && victim) p.yaw = yawTo(p.pos.x, p.pos.z, victim.pos.x, victim.pos.z);
       if (p.t >= p.stun) { setState(p, 'free'); tryGroundActions(sim, p, mv); }
       break;
     }

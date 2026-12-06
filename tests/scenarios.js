@@ -350,5 +350,128 @@ export function scenarios(api) {
     assert(near(easy.player.stats.posture, m.postureDmg * config.combat.perfectDeflectSelfPosture * E.playerPostureTakenMult), 'player posture softened');
   });
 
+  // ---------------- Milestone 3: level, stealth ----------------
+  const level = (opts = {}) => createSim({ mode: 'level', seed: 11, ...opts });
+  const crouch = (extra = {}) => makeInput({ ...extra, held: { crouch: true } });
+  const evOf = (ev, type, id) => ev.filter((e) => e.type === type && (id === undefined || e.id === id));
+  const place = (body, x, z, y = 0) => { body.pos = { x, y, z }; body.prev = { ...body.pos, yaw: body.yaw }; };
+
+  test('stealth: a guard spots you in the open; crouched in tall grass you stay hidden', () => {
+    let sim = level({ bossAI: false });
+    place(sim.player, 0, -45);
+    let ev = run(sim, 300);
+    assert(evOf(ev, 'alerted', 2).length === 1, 'guard 2 should spot you standing in the open');
+    assert(evOf(ev, 'suspicious', 2).length === 1, 'he goes suspicious before alerted');
+    sim = level({ bossAI: false });
+    place(sim.player, 8, -46);
+    ev = run(sim, 400, () => crouch());
+    assert(!ev.some((e) => e.type === 'suspicious' || e.type === 'alerted'), 'crouched in grass: nobody notices: ' + ev.map((e) => e.type));
+    sim = level({ bossAI: false });
+    place(sim.player, 8, -46);
+    ev = run(sim, 400);
+    assert(ev.some((e) => e.type === 'suspicious'), 'standing in grass he still gets suspicious');
+  });
+
+  test('stealth deathblow from behind kills a guard outright', () => {
+    const sim = level({ bossAI: false });
+    place(sim.player, 0, -35.6); sim.player.yaw = Math.PI;
+    const ev = run(sim, 80, (i) => (i === 2 ? crouch({ pressed: { attack: true } }) : crouch()));
+    assert(evOf(ev, 'stealthKill', 2).length === 1, 'stealth kill: ' + ev.map((e) => e.type));
+    assert(sim.enemies[2].state === 'dead' && evOf(ev, 'enemyKilled', 2).length === 1, 'guard dead');
+  });
+
+  test('stealth: an alerted enemy cannot be stealth-killed (normal swing instead)', () => {
+    const sim = level({ bossAI: false });
+    place(sim.player, 0, -35.6); sim.player.yaw = Math.PI;
+    api.alert(sim, sim.enemies[2], false);
+    const ev = run(sim, 30, (i) => (i === 2 ? press('attack') : idle()));
+    assert(!has(ev, 'stealthKill') && has(ev, 'swing'), 'should just swing');
+  });
+
+  test('plunging deathblow: step off the watchtower onto a guard below', () => {
+    const sim = level({ bossAI: false });
+    const g = sim.enemies[0];
+    place(g, -14.9, -55); g.yaw = Math.PI / 2; g.patrol = [[-14.9, -55]]; g.wait = 1e9;
+    place(sim.player, -16.5, -55, 4.2); sim.player.yaw = Math.PI / 2;
+    sim.player.groundY = 4.2;
+    const fwd = { camYaw: Math.PI / 2, moveY: 1 };
+    let fell = false;
+    const ev = run(sim, 90, (i, s) => {
+      if (s.player.state === 'air') fell = true;
+      return i < 25 ? makeInput({ ...fwd, pressed: { attack: i > 6 } }) : idle();
+    });
+    assert(fell, 'should walk off the platform and fall');
+    const k = evOf(ev, 'stealthKill', 0);
+    assert(k.length === 1 && k[0].aerial, 'aerial stealth kill: ' + ev.map((e) => e.type));
+  });
+
+  test('two-deathblow brute: a stealth kill takes one, then he fights', () => {
+    const sim = level({ bossAI: false });
+    place(sim.player, 0, -20.6); sim.player.yaw = Math.PI;
+    const ev = run(sim, 150, (i) => (i === 1 ? crouch({ pressed: { attack: true } }) : idle()));
+    const b = sim.enemies[3];
+    assert(evOf(ev, 'stealthKill', 3).length === 1, 'stealth kill on the brute');
+    assert(b.deathblows === 1 && b.state !== 'dead' && b.awareness === 'alerted', `brute: ${b.deathblows} ${b.state} ${b.awareness}`);
+  });
+
+  test('lose track: an alerted guard who cannot see you searches, then returns to his rounds', () => {
+    const sim = level({ bossAI: false });
+    place(sim.player, 0, -36); // seen
+    api.alert(sim, sim.enemies[2], false);
+    place(sim.player, 0, -140); // gone
+    const ev = run(sim, 1800);
+    assert(evOf(ev, 'lostTrack', 2).length === 1, 'should lose track');
+    assert(sim.enemies[2].awareness === 'unaware' && sim.enemies[2].state === 'patrol', 'back to patrol: ' + sim.enemies[2].awareness);
+  });
+
+  test('dojo: walking in seals the door and wakes the boss', () => {
+    const sim = level({ bossAI: false });
+    sim.enemies[3].perceptive = false; // keep the brute out of this test
+    place(sim.player, 0, -13.5);
+    const ev = run(sim, 60, () => makeInput({ moveY: 1 }));
+    assert(has(ev, 'bossStart') && sim.world.doorSealed && sim.boss.awareness === 'alerted', 'boss fight should start');
+    place(sim.player, 0, -11.5);
+    run(sim, 60, () => makeInput({ moveY: -1 }));
+    assert(sim.player.pos.z > config.arena.room[1], 'sealed door holds: z=' + sim.player.pos.z);
+  });
+
+  test('shrine: resting heals and sets the respawn point', () => {
+    const sim = level({ bossAI: false });
+    sim.player.stats.vitality = 20;
+    place(sim.player, 20, -66.5);
+    const ev = run(sim, 3);
+    assert(has(ev, 'checkpoint') && sim.checkpoint === 'shrine' && sim.player.stats.vitality === config.player.maxVitality, 'checkpoint');
+    const again = createSim({ mode: 'level', spawnAt: 'shrine' });
+    assert(Math.hypot(again.player.pos.x - 20, again.player.pos.z + 64) < 4, 'respawn at the shrine');
+  });
+
+  test('watchtower: climb the stairs to the top, walk off the edge and land', () => {
+    const sim = level({ bossAI: false });
+    for (const e of sim.enemies) e.perceptive = false;
+    place(sim.player, -18, -63);
+    run(sim, 92, () => makeInput({ moveY: 1 }));
+    assert(sim.player.pos.y > 4.0, 'should be on top: y=' + sim.player.pos.y.toFixed(2));
+    let air = false;
+    run(sim, 120, (i, s) => { if (s.player.state === 'air') air = true; return makeInput({ moveY: 1 }); });
+    assert(air && sim.player.pos.y < 0.2, 'should fall and land: y=' + sim.player.pos.y.toFixed(2));
+  });
+
+  test('level determinism: same seed + inputs = identical state', () => {
+    function replay() {
+      const sim = createSim({ mode: 'level', seed: 4 });
+      let s = 9;
+      const rnd = () => ((s = (s * 1103515245 + 12345) >>> 0) / 4294967296);
+      for (let i = 0; i < 2500; i++) {
+        const r = rnd();
+        const inp = makeInput({ moveX: rnd() * 2 - 1, moveY: rnd() * 1.4 - 0.2, camYaw: 0.1, held: { crouch: r > 0.7 } });
+        if (r < 0.03) inp.pressed.attack = true; else if (r < 0.05) { inp.pressed.deflect = true; inp.held.deflect = true; } else if (r < 0.06) inp.pressed.jump = true;
+        sim.player.stats.vitality = 100;
+        stepSim(sim, inp);
+      }
+      return api.hashSim(sim);
+    }
+    assert(replay() === replay(), 'replays diverged');
+  });
+
   return list;
 }

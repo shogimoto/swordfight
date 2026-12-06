@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { config, configMeta } from './config.js';
 import { createSim, stepSim, forceBossString, hashSim } from './core/sim.js';
 import { makeInput } from './core/inputFrame.js';
+import { alert } from './stealth/perception.js';
 import { createLoop } from './core/loop.js';
 import { createDevices } from './core/devices.js';
 import { buildDojo } from './world/dojo.js';
@@ -17,7 +18,7 @@ import { createTweakPanel, loadOverrides } from './ui/tweak.js';
 import { lerp, wrapAngle } from './core/math.js';
 
 // Test/automation API: the headless harness drives the pure simulation through this.
-window.__dojo = { config, createSim, stepSim, forceBossString, hashSim, makeInput };
+window.__dojo = { config, createSim, stepSim, forceBossString, hashSim, makeInput, alert };
 
 const params = new URLSearchParams(location.search);
 if (!params.has('defaults')) loadOverrides();
