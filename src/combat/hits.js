@@ -128,6 +128,7 @@ export function resolveBossAttack(sim, b = sim.boss) {
 // ---- player blade vs boss -------------------------------------------------
 export function resolvePlayerAttack(sim) {
   const p = sim.player;
+  if (p.state === 'art') return resolveArt(sim, p);
   if (p.state !== 'attack' || p.hitDone) return;
   const a = currentAttack(p);
   if (p.t < a.startup || p.t >= a.startup + a.active) return;
@@ -141,6 +142,25 @@ export function resolvePlayerAttack(sim) {
     if (p.state !== 'attack') break; // deflected
   }
   if (hitAny) p.hitDone = true;
+}
+
+// Combat arts: each strike hits every enemy in its sector once (p.artHit holds who it already hit).
+function resolveArt(sim, p) {
+  const art = config.player.arts[p.artName];
+  if (!art) return;
+  art.strikes.forEach((st, i) => {
+    if (p.t < st.at || p.t >= st.at + st.active) return;
+    const hit = p.artHit[i] ||= [];
+    const a = { ...st, art: p.artName, blockPostureMult: art.blockPostureMult };
+    for (const b of sim.enemies) {
+      if (p.state !== 'art') return; // knocked out of it (a shield bash)
+      if (hit.includes(b.id) || b.state === 'broken' || b.state === 'deathblown' || b.state === 'dead') continue;
+      if (Math.abs(b.pos.y - p.pos.y) > 1.5) continue;
+      if (!inSector(p, b, st.range, st.arc, b.cfg.radius)) continue;
+      hit.push(b.id);
+      swordHitsEnemy(sim, p, b, a);
+    }
+  });
 }
 
 function swordHitsEnemy(sim, p, b, a) {
@@ -166,8 +186,8 @@ function shieldBlock(sim, p, b, a) {
   b.lastBlockAt = sim.activeFrame;
   hitstop(sim, C.hitstop.block);
   sim.events.push({ type: 'shieldBlock', id: b.id, kind: b.kind, at, shake: C.shake.block * 0.6 });
-  if (bossPosture(sim, b, a.postureDmg * S.postureMult)) return; // broken: the shield drops
-  if (b.blockStreak >= S.bashAfterBlocks && b.state !== 'attack') {
+  if (bossPosture(sim, b, a.postureDmg * (a.art ? Math.max(S.postureMult, a.blockPostureMult) : S.postureMult))) return; // broken: the shield drops
+  if (!a.art && b.blockStreak >= S.bashAfterBlocks && b.state !== 'attack') {
     b.blockStreak = 0;
     addPosture(p.stats, S.bashPushPosture * sim.mods.playerPostureTakenMult, config.player.postureRegen);
     setState(p, 'recoil', config.player.recoilStun);
@@ -183,7 +203,7 @@ function blocked(sim, p, b, a) {
   const at = midpoint(p, b);
   {
     const spam = b.attackPresses.length >= B.spamPunish.presses;
-    if (spam || b.blockStreak + 1 >= B.deflectAfterBlocks) {
+    if (!a.art && (spam || b.blockStreak + 1 >= B.deflectAfterBlocks)) {
       // He deflects you and answers immediately.
       b.blockStreak = 0;
       b.attackPresses.length = 0;
@@ -199,7 +219,7 @@ function blocked(sim, p, b, a) {
     setBossState(b, 'block', 14);
     hitstop(sim, C.hitstop.block);
     sim.events.push({ type: 'bossBlock', id: b.id, kind: b.kind, at, shake: C.shake.block * 0.6 });
-    bossPosture(sim, b, a.postureDmg * B.blockPostureMult);
+    bossPosture(sim, b, a.postureDmg * (a.art ? Math.max(B.blockPostureMult, a.blockPostureMult) : B.blockPostureMult));
   }
 }
 
@@ -214,6 +234,33 @@ function cleanHit(sim, p, b, a) {
   if (zero) { breakBoss(sim, b); return; }
   const armored = b.state === 'attack' && B.armorWhileAttacking;
   if (!armored && b.state !== 'stagger') setBossState(b, 'hitstun', B.hitstun);
+}
+
+// ---- shuriken vs enemy ---------------------------------------------------------
+const FLINCHABLE = new Set(['idle', 'approach', 'strafe', 'rest', 'block', 'aim', 'patrol', 'investigate', 'search', 'hitstun']);
+export function shurikenHitsEnemy(sim, b, s) {
+  const S = config.shuriken, at = { x: s.x, y: s.y, z: s.z };
+  if (b.state === 'broken' || b.state === 'deathblown' || b.state === 'dormant') { sim.events.push({ type: 'shurikenBlocked', id: b.id, at }); return; }
+  const from = { pos: { x: s.ox, z: s.oz } };
+  const unaware = b.awareness !== 'alerted';
+  if (unaware) alert(sim, b);
+  else if (b.cfg.shield && !SHIELD_DOWN.has(b.state) && facing(b, from, b.cfg.shield.frontArc)) {
+    sim.events.push({ type: 'shurikenBlocked', id: b.id, kind: b.kind, shield: true, at });
+    bossPosture(sim, b, S.blockedPosture);
+    return;
+  } else if (!b.cfg.shield && canBlock(b) && !b.backing && facing(b, from, 160)) {
+    sim.events.push({ type: 'shurikenBlocked', id: b.id, kind: b.kind, at });
+    if (!bossPosture(sim, b, S.blockedPosture) && b.state !== 'attack') setBossState(b, 'block', 8);
+    return;
+  }
+  const zero = addDamage(b.stats, S.damage);
+  const interrupt = b.state === 'aim';
+  sim.events.push({ type: 'shurikenHit', id: b.id, kind: b.kind, interrupt, at });
+  if (bossPosture(sim, b, S.postureDmg)) return;
+  if (zero) { breakBoss(sim, b); return; }
+  // caught off guard on the shield side-step: his guard drops for a moment
+  if (b.cfg.shield && !SHIELD_DOWN.has(b.state) && b.state !== 'attack') { setBossState(b, 'stagger', Math.round(b.cfg.staggerFrames * 0.6)); return; }
+  if (FLINCHABLE.has(b.state)) setBossState(b, 'hitstun', S.flinchFrames);
 }
 
 // Called from the player state machine.

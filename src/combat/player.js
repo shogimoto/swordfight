@@ -3,6 +3,7 @@ import { config } from '../config.js';
 import { DT, DEG, turnToward, wrapAngle, yawTo, dist2D } from '../core/math.js';
 import { consume, peek, clearBuffer } from '../core/inputBuffer.js';
 import { createStats, regenPosture } from './stats.js';
+import { releaseShuriken, shurikenTarget } from './shuriken.js';
 import { focusEnemy, lockedTarget, nearestEnemy, pickLockTarget, deathblowTarget, stealthTarget } from './targets.js';
 
 export function createPlayer(x = 0, z = -5) {
@@ -34,6 +35,13 @@ export function createPlayer(x = 0, z = -5) {
     crouch: false,
     moveAmount: 0, // 0..1 for animation
     stun: 0,
+    ammo: config.shuriken.ammo,
+    throwT: -1, // frames into a throw (an overlay: you keep moving), -1 = not throwing
+    throwReadyAt: -1e9,
+    throwTarget: -1,
+    artName: null,
+    artHit: [],
+    artReadyAt: { whirl: -1e9, cleave: -1e9 },
   };
 }
 
@@ -141,10 +149,67 @@ function faceTarget(sim, p, degPerSec) {
   if (tg) p.yaw = turnToward(p.yaw, yawTo(p.pos.x, p.pos.z, tg.pos.x, tg.pos.z), degPerSec * DEG * DT);
 }
 
+// Combat arts: deflect held + attack = cleave (two-hit overhead), deflect held + throw = whirl.
+function tryArt(sim, p) {
+  if (!p.deflectHeld) return false;
+  const f = sim.activeFrame, buf = sim.buffer;
+  for (const [btn, name] of [['attack', 'cleave'], ['throw', 'whirl']]) {
+    if (!peek(buf, btn, f)) continue;
+    if (f < p.artReadyAt[name]) {
+      // still cooling down: block + attack is then a normal swing out of the guard; block + throw does nothing
+      sim.events.push({ type: 'artNotReady', art: name });
+      if (btn === 'attack') return false;
+      consume(buf, btn, f);
+      return true;
+    }
+    consume(buf, btn, f);
+    startArt(sim, p, name);
+    return true;
+  }
+  return false;
+}
+
+function startArt(sim, p, name) {
+  const art = config.player.arts[name];
+  p.artName = name;
+  p.artHit = [];
+  p.artReadyAt[name] = sim.activeFrame + art.cooldown;
+  p.throwT = -1;
+  setState(p, 'art');
+  const tg = lockedTarget(sim) || focusEnemy(sim);
+  if (tg) p.yaw = yawTo(p.pos.x, p.pos.z, tg.pos.x, tg.pos.z);
+  sim.events.push({ type: 'art', art: name });
+}
+
+// Shuriken: a throw is an overlay on free / guard / air, so you keep moving.
+function tryThrow(sim, p, camYaw) {
+  const f = sim.activeFrame, buf = sim.buffer;
+  if (p.throwT >= 0 || !peek(buf, 'throw', f) || f < p.throwReadyAt) return false;
+  consume(buf, 'throw', f);
+  if (p.ammo <= 0) { sim.events.push({ type: 'shurikenEmpty' }); return false; }
+  const tg = shurikenTarget(sim, camYaw);
+  p.throwTarget = tg ? tg.id : -1;
+  p.throwYaw = tg ? yawTo(p.pos.x, p.pos.z, tg.pos.x, tg.pos.z) : (p.lockOn ? p.yaw : camYaw);
+  p.throwT = 0;
+  p.throwReadyAt = f + config.shuriken.frames + config.shuriken.cooldown;
+  return true;
+}
+
+function tickThrow(sim, p) {
+  if (p.throwT < 0) return;
+  if (p.state !== 'free' && p.state !== 'guard' && p.state !== 'air') { p.throwT = -1; return; }
+  const S = config.shuriken;
+  p.throwT++;
+  if (p.throwT <= S.startup) p.yaw = turnToward(p.yaw, p.throwYaw, 1080 * DEG * DT);
+  if (p.throwT === S.startup) { p.yaw = p.throwYaw; releaseShuriken(sim); }
+  if (p.throwT >= S.frames) p.throwT = -1;
+}
+
 // Grounded actions available from neutral-ish states. Returns true if an action started.
 function tryGroundActions(sim, p, mv, { allowDeflect = true } = {}) {
   const f = sim.activeFrame, buf = sim.buffer;
   if (peek(buf, 'attack', f) && canDeathblow(sim, p)) { consume(buf, 'attack', f); startDeathblow(sim, p); return true; }
+  if (tryArt(sim, p)) return true;
   if (allowDeflect && consume(buf, 'deflect', f)) { startGuard(sim, p); return true; }
   if (consume(buf, 'dodge', f)) { startDodge(sim, p, mv); return true; }
   if (consume(buf, 'jump', f)) { startJump(sim, p); return true; }
@@ -172,6 +237,7 @@ export function updatePlayer(sim, input) {
   const buf = sim.buffer;
   const mv = worldMove(input);
   const deflectHeld = input.held.deflect || input.pressed.deflect;
+  p.deflectHeld = deflectHeld;
   p.crouch = !!input.held.crouch && (p.state === 'free');
   p.moveAmount = 0;
 
@@ -193,6 +259,7 @@ export function updatePlayer(sim, input) {
   switch (p.state) {
     case 'free': {
       if (tryGroundActions(sim, p, mv)) break;
+      tryThrow(sim, p, input.camYaw);
       const speed = p.crouch ? c.crouchSpeed : p.lockOn ? c.lockedMoveSpeed : c.moveSpeed;
       faceAndMove(sim, p, mv, speed);
       break;
@@ -202,9 +269,11 @@ export function updatePlayer(sim, input) {
       // A tap still gives the full perfect window; releasing only ends the guard after it.
       if (!deflectHeld && p.guardT >= p.perfectWindowNow) { setState(p, 'free'); tryGroundActions(sim, p, mv); break; }
       if (peek(buf, 'attack', f) && canDeathblow(sim, p)) { consume(buf, 'attack', f); startDeathblow(sim, p); break; }
+      if (tryArt(sim, p)) break;
       if (consume(buf, 'dodge', f)) { startDodge(sim, p, mv); break; }
       if (consume(buf, 'jump', f)) { startJump(sim, p); break; }
       if (consume(buf, 'attack', f)) { startAttack(sim, p, 0); break; }
+      tryThrow(sim, p, input.camYaw);
       faceAndMove(sim, p, mv, c.guardMoveSpeed);
       break;
     }
@@ -260,6 +329,7 @@ export function updatePlayer(sim, input) {
         const sp = (p.lockOn ? c.lockedMoveSpeed : c.moveSpeed) * j.airControl;
         p.pos.x += mv.x * sp * DT;
         p.pos.z += mv.z * sp * DT;
+        tryThrow(sim, p, input.camYaw);
         const kt = sim.enemies[p.jumpKickTarget];
         if (f <= p.jumpKickUntil && kt && dist2D(p.pos, kt.pos) <= c.jumpKick.range && consume(buf, 'jump', f)) {
           sim.onJumpKick(sim, kt);
@@ -285,6 +355,23 @@ export function updatePlayer(sim, input) {
         p.pos.x += Math.sin(a) * 9 * DT; p.pos.z += Math.cos(a) * 9 * DT;
       }
       if (p.t >= p.stun) { setState(p, 'free'); }
+      break;
+    }
+    case 'art': {
+      const art = c.arts[p.artName];
+      const first = art.strikes[0], last = art.strikes[art.strikes.length - 1];
+      if (p.t < first.at) faceTarget(sim, p, 540);
+      // step in while the strikes come out (unless already on top of someone)
+      if (p.t >= first.at - 4 && p.t < last.at + last.active) {
+        const near = nearestEnemy(sim, p.pos);
+        const close = near && dist2D(p.pos, near.pos) < c.radius + near.cfg.radius + 0.7;
+        if (!close) { p.pos.x += Math.sin(p.yaw) * art.lunge * DT; p.pos.z += Math.cos(p.yaw) * art.lunge * DT; }
+      }
+      if (p.t === first.at - 2) sim.events.push({ type: 'swing', who: 'player', combo: 2, art: p.artName });
+      for (const st of art.strikes.slice(1)) if (p.t === st.at - 2) sim.events.push({ type: 'swing', who: 'player', combo: 2, art: p.artName });
+      if (peek(buf, 'attack', f) && canDeathblow(sim, p) && p.t > last.at) { consume(buf, 'attack', f); startDeathblow(sim, p); break; }
+      if (p.t >= last.at + last.active && peek(buf, 'dodge', f)) { consume(buf, 'dodge', f); startDodge(sim, p, mv); break; }
+      if (p.t >= art.frames) { setState(p, 'free'); tryGroundActions(sim, p, mv); }
       break;
     }
     case 'mikiri': {
@@ -314,11 +401,12 @@ export function updatePlayer(sim, input) {
       break;
   }
 
+  tickThrow(sim, p);
   regenPosture(p.stats, c.postureRegen, p.state === 'guard');
 }
 
 export function clearAllBuffered(sim) {
-  for (const a of ['attack', 'deflect', 'dodge', 'jump']) clearBuffer(sim.buffer, a);
+  for (const a of ['attack', 'deflect', 'dodge', 'jump', 'throw']) clearBuffer(sim.buffer, a);
 }
 
 export { wrapAngle };

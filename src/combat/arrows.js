@@ -68,7 +68,7 @@ function fire(sim, b) {
 }
 
 // Walls and buildings (not the stream, not thin poles) block a straight line.
-function blockedAt(world, x, z) {
+export function blockedAt(world, x, z) {
   for (const w of world.boxes) {
     if (!activeBox(world, w) || w.tag === 'stream') continue;
     if (x > w.x0 && x < w.x1 && z > w.z0 && z < w.z1) return true;

@@ -125,6 +125,15 @@ export const sfx = {
   bowDraw() { if (!ctx) return; burst({ dur: 0.5, gain: 0.25, type: 'bandpass', freq: 380, q: 6, sweepTo: 520 }); tone(150, 175, 0.5, 0.08, 'sawtooth'); },
   bowRelease() { if (!ctx) return; tone(220, 110, 0.18, 0.45, 'triangle'); burst({ dur: 0.25, gain: 0.3, type: 'bandpass', freq: 900, q: 1.2, sweepTo: 2600, when: 0.02 }); },
   arrowThunk() { if (!ctx) return; tone(260, 140, 0.08, 0.35, 'triangle'); burst({ dur: 0.06, gain: 0.3, type: 'lowpass', freq: 900 }); },
+  // Shuriken: a thin, fast whirr; a small steel tick when it bites; a light clink when blocked.
+  shurikenThrow() { if (!ctx) return; burst({ dur: 0.18, gain: 0.22, type: 'bandpass', freq: 2600, q: 3, sweepTo: 4200 }); burst({ dur: 0.12, gain: 0.12, type: 'bandpass', freq: 5200, q: 6, when: 0.05 }); },
+  shurikenHit() { if (!ctx) return; partials([[2900, 1, 1], [4300, 0.5, 0.7]], 0.08, 0.12); burst({ dur: 0.1, gain: 0.5, type: 'lowpass', freq: 1100 }); tone(180, 90, 0.1, 0.3, 'triangle'); },
+  shurikenBlocked() { if (!ctx) return; partials([[2100, 1, 1], [3500, 0.6, 0.7], [5200, 0.3, 0.5]], 0.18, 0.12); burst({ dur: 0.03, gain: 0.4, type: 'highpass', freq: 3500 }); },
+  shurikenStuck() { if (!ctx) return; tone(520, 300, 0.05, 0.25, 'triangle'); partials([[3100, 1, 1]], 0.05, 0.06); },
+  pickup() { if (!ctx) return; partials([[1760, 1, 1], [2640, 0.5, 0.6]], 0.25, 0.08); },
+  empty() { if (!ctx) return; tone(160, 120, 0.06, 0.25, 'square'); },
+  // Combat art: a deep, long cut through the air (two for the cleave).
+  artSwing(name) { if (!ctx) return; burst({ dur: name === 'whirl' ? 0.42 : 0.26, gain: 0.45, type: 'bandpass', freq: 300, q: 1.2, sweepTo: name === 'whirl' ? 1900 : 2600 }); tone(110, 70, 0.25, 0.25, 'triangle'); },
   swing(heavy = false) {
     if (!ctx) return;
     burst({ dur: heavy ? 0.22 : 0.14, gain: heavy ? 0.35 : 0.22, type: 'bandpass', freq: 500, q: 1.5, sweepTo: 2400 });

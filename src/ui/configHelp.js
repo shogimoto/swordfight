@@ -3,6 +3,21 @@
 // "Frames" are simulation frames at 60 per second (6 frames = 0.1 s).
 
 const EXACT = {
+  'shuriken.ammo': 'How many shuriken you carry. Stuck ones can be picked up again; the shrine refills you to this.',
+  'shuriken.startup': 'Frames from pressing throw until the star leaves your hand.',
+  'shuriken.frames': 'Length of the throwing motion of your free hand (you keep moving and can still block).',
+  'shuriken.cooldown': 'Extra frames after a throw before you can throw again.',
+  'shuriken.speed': 'Flight speed in m/s.',
+  'shuriken.life': 'Frames a star flies before it drops out of the air.',
+  'shuriken.aimRange': 'Auto-aim picks enemies up to this many metres away (the locked target always).',
+  'shuriken.aimCone': 'Auto-aim cone in degrees around where you face or the camera looks. Nobody inside = thrown straight ahead.',
+  'shuriken.damage': 'Health damage of a clean hit.',
+  'shuriken.postureDmg': 'Posture damage of a clean hit.',
+  'shuriken.blockedPosture': 'Posture an enemy takes when he blocks the star (enemies facing you block unless they are backing off or drawing a bow).',
+  'shuriken.flinchFrames': 'Frames an enemy flinches after a clean hit when he is not attacking. Breaks an archer\'s draw; from the side it drops a shield-bearer\'s guard.',
+  'shuriken.hitRadius': 'How close the star must pass an enemy to hit (m).',
+  'shuriken.pickupRadius': 'Walk this close to a stuck star to pick it up.',
+  'shuriken.stuckFrames': 'Frames a stuck star stays before it is gone (1200 = 20 s).',
   'input.bufferFrames': 'How long an attack/dodge/jump press is remembered while you are busy. Higher = more forgiving mashing, lower = only exact presses count.',
   'input.deflectBufferFrames': 'Same, for deflect. Kept short so an early press does not fire a late, mistimed deflect.',
   'input.mouseSensitivity': 'Mouse look speed.',
@@ -182,6 +197,16 @@ const EXACT = {
 };
 
 const PATTERNS = {
+  'player.arts.*.frames': 'Length of the whole combat art in frames (you can dodge out after the last strike).',
+  'player.arts.*.cooldown': 'Frames before you can use this combat art again (300 = 5 s). The ring in the bottom-right fills up meanwhile.',
+  'player.arts.*.lunge': 'How fast you step forward while the strikes come out (m/s).',
+  'player.arts.*.blockPostureMult': 'Fraction of the posture damage a blocking (or shield-blocking) enemy still takes. 1 = the guard does not soften it at all. Arts are never deflected back at you.',
+  'player.arts.*.strikes.*.at': 'Frame (from the start of the art) at which this strike begins to cut.',
+  'player.arts.*.strikes.*.active': 'Frames this strike can connect. Every enemy in reach is hit once per strike.',
+  'player.arts.*.strikes.*.range': 'Reach of this strike in metres.',
+  'player.arts.*.strikes.*.arc': 'Width of this strike in degrees (360 = all around you).',
+  'player.arts.*.strikes.*.damage': 'Health damage when this strike lands cleanly.',
+  'player.arts.*.strikes.*.postureDmg': 'Posture damage when this strike lands.',
   'combat.shake.*': 'Camera shake strength for this event. 0 = none.',
   '*.postureRegen.delay': 'Frames after taking posture damage before posture starts draining back down.',
   '*.postureRegen.perSecond': 'Posture recovered per second at full health.',

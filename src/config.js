@@ -105,6 +105,42 @@ export const config = {
       { startup: 11, active: 5, recovery: 24, chainFrom: 99, range: 2.5, arc: 120, damage: 11, postureDmg: 11, lunge: 3.2 },
     ],
     deathblow: { range: 3.0, frames: 72 },
+    // Combat arts: hold deflect and press attack (overhead) or throw (whirlwind). Each has its own cooldown.
+    // strikes: frame `at` from the start, `active` frames long; each enemy is hit at most once per strike.
+    arts: {
+      whirl: { // spinning slash all around you: clears space, hits everyone close
+        frames: 52, cooldown: 300, lunge: 1.2,
+        strikes: [{ at: 14, active: 12, range: 2.8, arc: 360, damage: 14, postureDmg: 16 }],
+        blockPostureMult: 0.6, // fraction of postureDmg a guarding enemy takes
+      },
+      cleave: { // two-hit overhead: slow, but crushes guards
+        frames: 66, cooldown: 360, lunge: 2.6,
+        strikes: [
+          { at: 18, active: 4, range: 2.6, arc: 70, damage: 10, postureDmg: 30 },
+          { at: 40, active: 5, range: 2.7, arc: 70, damage: 14, postureDmg: 42 },
+        ],
+        blockPostureMult: 1.0,
+      },
+    },
+  },
+
+  // Shuriken: throw with E / X (Square). Limited stars; pick stuck ones up again, the shrine refills them.
+  shuriken: {
+    ammo: 12,         // stars you carry (and the refill amount)
+    startup: 6,       // frames from the press until the star leaves your hand
+    frames: 20,       // whole throw animation
+    cooldown: 16,     // frames after a throw before the next one
+    speed: 34,        // m/s
+    life: 50,         // frames before a miss drops out of the air
+    aimRange: 24,     // auto-aim reaches enemies this far away ...
+    aimCone: 50,      // ... within this many degrees of where you face / the camera looks
+    damage: 4,
+    postureDmg: 9,
+    blockedPosture: 4, // posture an enemy takes when he blocks a star
+    flinchFrames: 18, // a clean hit on a non-attacking enemy makes him flinch (stops a bow draw)
+    hitRadius: 0.35,
+    pickupRadius: 1.1, // walk over a stuck star to pick it up
+    stuckFrames: 1200, // how long stuck stars stay
   },
 
   boss: {

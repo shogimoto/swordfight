@@ -10,7 +10,7 @@ import { buildDojo } from './world/dojo.js';
 import { buildOutdoor } from './world/outdoor.js';
 import { lockedTarget } from './combat/targets.js';
 import { createScreenFx } from './fx/screen.js';
-import { createFigure, posePlayer, poseBoss, bladeWorld, attackLow, makeArrowMesh } from './fx/characters.js';
+import { createFigure, posePlayer, poseBoss, bladeWorld, attackLow, makeArrowMesh, makeShurikenMesh } from './fx/characters.js';
 import { whenFighterReady } from './fx/fighterMesh.js';
 import { createPadMenu } from './ui/padMenu.js';
 import { createTrail } from './fx/trail.js';
@@ -153,6 +153,21 @@ function drawArrows(sim, alpha) {
     m.position.set(a.x - a.vx * back, a.y - a.vy * back, a.z - a.vz * back).addScaledVector(arrowDir, -0.85 + (a.done ? 0.25 : 0)); // tip at the sim point
     m.quaternion.setFromUnitVectors(arrowFwd, arrowDir);
   }
+}
+// Your shuriken (sim.shuriken): spinning flat in flight, tilted into whatever stopped them.
+const starMeshes = [];
+function drawShuriken(sim, alpha, time) {
+  const list = sim.shuriken || [];
+  while (starMeshes.length < list.length) { const m = makeShurikenMesh(); scene.add(m); starMeshes.push(m); }
+  for (let i = 0; i < starMeshes.length; i++) {
+    const m = starMeshes[i], s = list[i];
+    m.visible = !!s;
+    if (!s) continue;
+    const back = s.done ? 0 : (1 - alpha) / 60;
+    m.position.set(s.x - s.vx * back, s.y - s.vy * back, s.z - s.vz * back);
+    if (s.done) m.rotation.set(s.done === 'wall' ? 1.2 : 0.35, s.id * 1.7, 0.2, 'YXZ');
+    else m.rotation.set(0.15, time * 40 + s.id, 0, 'XYZ');
+  }
 } // 0..1: how low the incoming attack is (player guard pose)
 window.__dojo.threat = threat;
 function handleEvent(e) {
@@ -179,7 +194,15 @@ function handleEvent(e) {
       break;
     }
     case 'grabbed': devices.rumble(1, 300); sfx.grab(); sparks.burst('hit', e.at); screenFx.hurt(1); hud.showBanner('Grabbed — dodge the 危 grab', 1300, 'red'); break;
-    case 'swing': sfx.swing(e.combo === 2); break;
+    case 'swing': if (e.art) sfx.artSwing(e.art); else sfx.swing(e.combo === 2); break;
+    case 'art': devices.rumble(0.3, 90); hud.showBanner(e.art === 'whirl' ? 'Whirlwind' : 'Cleave', 700); break;
+    case 'artNotReady': sfx.empty(); break;
+    case 'shurikenThrow': sfx.shurikenThrow(); break;
+    case 'shurikenHit': sfx.shurikenHit(); sparks.burst('hit', e.at); if (e.id != null) { const v = enemyViews[e.id]; if (v) v.flashT = config.fx.enemyFlash.duration * 0.6; } break;
+    case 'shurikenBlocked': sfx.shurikenBlocked(); sparks.burst('block', e.at); break;
+    case 'shurikenStuck': sfx.shurikenStuck(); break;
+    case 'shurikenPickup': sfx.pickup(); break;
+    case 'shurikenEmpty': sfx.empty(); hud.showBanner('No shuriken left', 800); break;
     case 'bossMove':
       if (e.perilous) { sfx.perilous(); hud.perilous(Math.max(0.6, e.startup / 60), e.id); screenFx.perilous(); }
       else setTimeout(() => sfx.swing(e.move === 'overhead' || e.move === 'slashC'), Math.max(0, (e.startup - 6) * 16.7));
@@ -269,6 +292,7 @@ const loop = createLoop({
       if (bp.trail) cutScreen(tmpB);
     }
     drawArrows(sim, a);
+    drawShuriken(sim, a, state.time);
     sparks.update(dt);
     blood.update(dt);
     dojo.update(dt, state.time, playerFig.root.position, camera.getWorldDirection(viewDirTmp));
@@ -284,6 +308,7 @@ const loop = createLoop({
     renderer.render(scene, camera);
     adaptResolution(dt);
     padMenu.update(dt);
+    hud.usingPad = devices.meta.usingPad;
     hud.update(sim, project, state.showFrames);
     music.setMood(pickMood(sim));
   },

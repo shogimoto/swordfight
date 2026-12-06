@@ -22,6 +22,11 @@ export function createHud(root) {
   <div id="banner"></div>
   <div id="enemy-marks"></div>
   <div id="hidden">◐ hidden</div>
+  <div id="tools">
+    <div class="stars" title="Shuriken (E / X): pick stuck ones up again, the shrine refills them"><svg viewBox="-10 -10 20 20"><path d="M0-9 2-2 9 0 2 2 0 9-2 2-9 0-2-2Z"/><circle r="1.6" fill="#111"/></svg><b>0</b></div>
+    <div class="art" data-art="whirl" title="Whirlwind: hold deflect + throw"><i></i><span>Whirlwind</span><small>block + E</small></div>
+    <div class="art" data-art="cleave" title="Cleave: hold deflect + attack"><i></i><span>Cleave</span><small>block + J</small></div>
+  </div>
   <pre id="frames"></pre>
   `;
   const $ = (s) => root.querySelector(s);
@@ -34,6 +39,9 @@ export function createHud(root) {
   };
   let bannerUntil = 0, kanjiUntil = 0, kanjiId = 0;
   const marksRoot = $('#enemy-marks'), hiddenEl = $('#hidden');
+  const starsEl = $('#tools .stars b'), starsBox = $('#tools .stars');
+  const artEls = [...root.querySelectorAll('#tools .art')].map((e) => ({ name: e.dataset.art, el: e, ring: e.querySelector('i'), keys: e.querySelector('small') }));
+  let lastPad = null;
   const marks = [];
   const alertUntil = {};
   function markFor(i) {
@@ -74,6 +82,7 @@ export function createHud(root) {
       el.plVit.style.transform = `scaleX(${(p.stats.vitality / p.stats.maxVitality).toFixed(3)})`;
       postureStyle(el.plPost, el.plPostBar, p.stats.posture / p.stats.maxPosture);
       hiddenEl.style.display = sim.mode === 'level' && isHidden(sim) ? 'block' : 'none';
+      this.updateTools(sim);
       const kb = sim.enemies[kanjiId] || sim.boss;
       const head = project(kb.pos.x, 2.55 + kb.pos.y, kb.pos.z);
       const showK = now < kanjiUntil && head.visible;
@@ -96,6 +105,23 @@ export function createHud(root) {
       if (el.name.textContent !== b.cfg.name) el.name.textContent = b.cfg.name;
       el.pips.forEach((pip, i) => { pip.style.display = i < b.cfg.deathblowsToKill ? '' : 'none'; pip.classList.toggle('used', i < b.deathblows); });
 
+    },
+    // Shuriken count and the two combat arts (cooldown shown as a filling ring).
+    updateTools(sim, usingPad = this.usingPad) {
+      const p = sim.player;
+      if (starsEl.textContent !== String(p.ammo)) starsEl.textContent = p.ammo;
+      starsBox.classList.toggle('empty', p.ammo <= 0);
+      if (lastPad !== !!usingPad) {
+        lastPad = !!usingPad;
+        for (const a of artEls) a.keys.textContent = a.name === 'whirl' ? (usingPad ? 'LB + X' : 'block + E') : (usingPad ? 'LB + RB' : 'block + J');
+      }
+      for (const a of artEls) {
+        const cd = config.player.arts[a.name].cooldown, left = Math.max(0, p.artReadyAt[a.name] - sim.activeFrame);
+        const k = cd > 0 ? 1 - left / cd : 1;
+        a.ring.style.background = `conic-gradient(#e8c27a ${(k * 360).toFixed(1)}deg, rgba(255,255,255,.12) 0)`;
+        a.el.classList.toggle('ready', left <= 0);
+        a.el.classList.toggle('using', p.state === 'art' && p.artName === a.name);
+      }
     },
     updateMarks(sim, project, topBarEnemy, now) {
       const p = sim.player;

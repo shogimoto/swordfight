@@ -110,3 +110,15 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d12; col
 #overlay .vol span { color: #d9b98a; min-width: 44px; }
 #overlay .vol input { width: 150px; accent-color: #d9b98a; }
 #overlay .vol output { min-width: 34px; opacity: .75; }
+
+/* shuriken count + combat arts (bottom right) */
+#tools { position: absolute; right: 40px; bottom: 26px; display: flex; gap: 14px; align-items: flex-end; font-size: 12px; color: #e9e3d6; text-shadow: 0 1px 3px #000; pointer-events: none; }
+#tools .stars { display: flex; align-items: center; gap: 6px; font-size: 20px; }
+#tools .stars svg { width: 26px; height: 26px; fill: #c9d0da; filter: drop-shadow(0 1px 2px #000); }
+#tools .stars.empty { opacity: .4; }
+#tools .art { display: flex; flex-direction: column; align-items: center; gap: 2px; opacity: .55; transition: opacity .2s; }
+#tools .art.ready { opacity: 1; }
+#tools .art i { width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 5px rgba(0,0,0,.55), 0 1px 3px #000; }
+#tools .art.ready i { box-shadow: inset 0 0 0 5px rgba(0,0,0,.35), 0 0 8px rgba(232,194,122,.8); }
+#tools .art.using i { box-shadow: inset 0 0 0 5px rgba(0,0,0,.35), 0 0 14px #ffdf9a; }
+#tools .art small { font-size: 10px; opacity: .7; }

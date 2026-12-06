@@ -2,10 +2,10 @@
 // (frames that are not frozen by hit-stop) and consumed by the state machines when they can act.
 import { config } from '../config.js';
 
-export const ACTIONS = ['attack', 'deflect', 'dodge', 'jump', 'lockon'];
+export const ACTIONS = ['attack', 'deflect', 'dodge', 'jump', 'lockon', 'throw'];
 
 export function createInputBuffer() {
-  return { pressedAt: { attack: -1e9, deflect: -1e9, dodge: -1e9, jump: -1e9, lockon: -1e9 } };
+  return { pressedAt: { attack: -1e9, deflect: -1e9, dodge: -1e9, jump: -1e9, lockon: -1e9, throw: -1e9 } };
 }
 
 export function recordPresses(buf, input, frame) {

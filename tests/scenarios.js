@@ -553,6 +553,89 @@ export function scenarios(api) {
   }
   const swings = (sim, n, every = 30) => run(sim, n * every, (i) => (i % every === 0 ? press('attack') : idle()));
 
+  // ---- shuriken ---------------------------------------------------------------------------------
+  const throwIn = (extra = {}) => makeInput({ ...extra, pressed: { throw: true } });
+  test('shuriken: a facing enemy blocks it, a turned one is hit and flinches; stars run out', () => {
+    const sim = duel(6);
+    const ev = run(sim, 40, (i) => (i === 0 ? throwIn() : idle()));
+    assert(has(ev, 'shurikenThrow') && has(ev, 'shurikenBlocked') && !has(ev, 'shurikenHit'), 'facing: blocked: ' + ev.map((e) => e.type));
+    assert(sim.player.ammo === config.shuriken.ammo - 1, 'one star used: ' + sim.player.ammo);
+    const t = duel(6); t.boss.yaw = 0; // looking away
+    const v0 = t.boss.stats.vitality;
+    const ev2 = run(t, 40, (i) => (i === 0 ? throwIn() : idle()));
+    assert(has(ev2, 'shurikenHit') && t.boss.stats.vitality === v0 - config.shuriken.damage, 'hit: ' + ev2.map((e) => e.type));
+    assert(ev2.some((e) => e.type === 'shurikenHit') && t.boss.stats.posture > 0, 'posture chip');
+    const e = duel(6); e.player.ammo = 0;
+    const ev3 = run(e, 30, (i) => (i === 0 ? throwIn() : idle()));
+    assert(!has(ev3, 'shurikenThrow') && has(ev3, 'shurikenEmpty'), 'empty: no throw');
+    // cooldown: a second press right away does nothing
+    const c = duel(6);
+    const ev4 = run(c, 10, (i) => (i < 8 ? throwIn() : idle()));
+    assert(ev4.filter((x) => x.type === 'shurikenThrow').length === 1, 'one throw per cooldown');
+  });
+
+  test('shuriken: a hit breaks the archer\'s draw', () => {
+    const { sim, A } = archerSim(-6, -40);
+    let drawAt = -1;
+    const ev = run(sim, 260, (i, s) => {
+      s.player.stats.vitality = 100;
+      if (drawAt < 0 && A.state === 'aim') drawAt = i;
+      return drawAt >= 0 && i === drawAt + 2 ? throwIn({ camYaw: s.player.yaw }) : idle();
+    });
+    assert(drawAt >= 0, 'he should draw');
+    assert(evOf(ev, 'shurikenHit', A.id).some((e) => e.interrupt), 'the star lands mid-draw: ' + [...new Set(ev.map((e) => e.type))]);
+    const fired = ev.filter((e) => e.type === 'arrowFire' && e.frame < (ev.find((x) => x.type === 'shurikenHit') || {}).frame + 5);
+    assert(!fired.length, 'no arrow from that draw');
+  });
+
+  test('shuriken: from the side it gets past the shield and staggers him; from the front it clinks off', () => {
+    const front = shieldSim(0, 5);
+    const ev = run(front.sim, 30, (i) => (i === 0 ? throwIn({ camYaw: front.sim.player.yaw }) : idle()));
+    assert(ev.some((e) => e.type === 'shurikenBlocked' && e.shield), 'front: shield: ' + ev.map((e) => e.type));
+    const side = shieldSim(100, 5);
+    const ev2 = run(side.sim, 30, (i) => (i === 0 ? throwIn({ camYaw: side.sim.player.yaw }) : idle()));
+    assert(has(ev2, 'shurikenHit') && side.S.state === 'stagger', 'side: hit + stagger: ' + ev2.map((e) => e.type) + ' ' + side.S.state);
+  });
+
+  test('shuriken: a missed star sticks and can be picked up again', () => {
+    const sim = level({ bossAI: false });
+    for (const e of sim.enemies) e.perceptive = false;
+    const p = sim.player, z0 = p.pos.z;
+    const ev = run(sim, 80, (i) => (i === 0 ? throwIn({ camYaw: 0 }) : idle()));
+    assert(has(ev, 'shurikenStuck') && p.ammo === config.shuriken.ammo - 1, 'stuck: ' + ev.map((e) => e.type));
+    const st = sim.shuriken.find((s) => s.done);
+    place(p, st.x, st.z - 0.5); p.yaw = 0;
+    const ev2 = run(sim, 10);
+    assert(has(ev2, 'shurikenPickup') && p.ammo === config.shuriken.ammo && !sim.shuriken.length, 'picked up: ' + p.ammo + ' z0 ' + z0);
+  });
+
+  // ---- combat arts -----------------------------------------------------------------------------
+  const blockAnd = (btn) => makeInput({ held: { deflect: true }, pressed: { [btn]: true } });
+  test('combat art: the cleave lands two strikes through his guard, is never deflected, then cools down', () => {
+    const sim = duel(2.2);
+    sim.boss.blockStreak = config.boss.deflectAfterBlocks; // he would deflect a normal swing now
+    const art = config.player.arts.cleave;
+    const ev = run(sim, art.frames + 20, (i) => (i === 0 ? blockAnd('attack') : i < 3 ? holdDeflect() : idle()));
+    assert(has(ev, 'art'), 'art starts: ' + ev.map((e) => e.type));
+    assert(evOf(ev, 'bossBlock').length === 2 && !has(ev, 'bossDeflect'), 'two blocked strikes, no deflect: ' + ev.map((e) => e.type));
+    const expect = (art.strikes[0].postureDmg + art.strikes[1].postureDmg) * Math.max(art.blockPostureMult, config.boss.blockPostureMult);
+    assert(sim.boss.stats.posture > expect * 0.9, `heavy posture through the guard: ${sim.boss.stats.posture.toFixed(1)} vs ${expect}`);
+    const ev2 = run(sim, 5, (i) => (i === 0 ? blockAnd('attack') : i < 3 ? holdDeflect() : idle()));
+    assert(has(ev2, 'artNotReady') && !has(ev2, 'art') && has(ev2, 'swing'), 'cooling down (a normal swing instead): ' + ev2.map((e) => e.type) + ' ' + sim.player.state);
+  });
+
+  test('combat art: the whirlwind hits enemies all around you', () => {
+    const sim = duel(2.2);
+    sim.boss.yaw = 0; // not guarding
+    const art = config.player.arts.whirl;
+    // stand with your back to him: the spin still reaches
+    sim.player.yaw = Math.PI;
+    const v0 = sim.boss.stats.vitality;
+    const ev = run(sim, art.frames + 2, (i) => (i === 0 ? blockAnd('throw') : i < 3 ? holdDeflect() : idle()));
+    assert(has(ev, 'art') && evOf(ev, 'bossHit').length === 1 && sim.boss.stats.vitality === v0 - art.strikes[0].damage, 'one clean hit: ' + ev.map((e) => e.type));
+    assert(!has(ev, 'shurikenThrow'), 'block + throw is the art, not a throw');
+  });
+
   test('shield-bearer: the shield stops every frontal hit, even mid-attack, but posture builds', () => {
     const { sim, S } = shieldSim(0);
     const ev = swings(sim, 3);

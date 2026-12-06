@@ -10,15 +10,16 @@ const KEYMAP = {
   jump: ['Space'],
   lockon: ['KeyQ', 'KeyF'],
   crouch: ['ControlLeft', 'KeyC'],
+  throw: ['KeyE'],
 };
 // Standard gamepad mapping (Xbox names / PlayStation names)
-const PAD = { jump: 0 /* A / Cross */, dodge: 1 /* B / Circle */, deflect: 4 /* LB / L1 */, attack: 5 /* RB / R1 */, crouch: 10 /* L3 */, lockon: 11 /* R3 */, restart: 8, pause: 9 };
+const PAD = { jump: 0 /* A / Cross */, dodge: 1 /* B / Circle */, deflect: 4 /* LB / L1 */, attack: 5 /* RB / R1 */, crouch: 10 /* L3 */, lockon: 11 /* R3 */, restart: 8, pause: 9, throw: 2 /* X / Square */ };
 // Triggers double the shoulder buttons (LT/L2 = deflect, RT/R2 = attack) for players who prefer them.
 const TRIGGER = { deflect: 6, attack: 7 };
 
 export function createDevices(canvas) {
   const keys = new Set();
-  const latch = { attack: false, deflect: false, dodge: false, jump: false, lockon: false };
+  const latch = { attack: false, deflect: false, dodge: false, jump: false, lockon: false, throw: false };
   const mouse = { left: false, right: false, dx: 0, dy: 0 };
   let padPrev = [];
   let padCrouch = false;
@@ -93,7 +94,7 @@ export function createDevices(canvas) {
         const [lx, ly] = stick(pad.axes[0] || 0, pad.axes[1] || 0);
         if (lx || ly || b.some(Boolean)) meta.usingPad = true;
         mx += lx; my -= ly;
-        for (const a of ['attack', 'deflect', 'dodge', 'jump', 'lockon']) if (edge(PAD[a]) || (a in TRIGGER && edge(TRIGGER[a]))) inp.pressed[a] = true;
+        for (const a of ['attack', 'deflect', 'dodge', 'jump', 'lockon', 'throw']) if (edge(PAD[a]) || (a in TRIGGER && edge(TRIGGER[a]))) inp.pressed[a] = true;
         if (b[PAD.deflect] || b[TRIGGER.deflect]) deflect = true;
         if (edge(PAD.crouch)) padCrouch = !padCrouch;
         if (edge(PAD.restart)) meta.restart = true;

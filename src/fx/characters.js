@@ -137,6 +137,22 @@ const arrowGeo = (() => {
 })();
 const arrowMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.2 });
 export function makeArrowMesh() { const m = new THREE.Mesh(arrowGeo, arrowMat); m.castShadow = true; return m; } // points along +Z
+// Shuriken: a flat four-pointed steel star (lies in the XZ plane, spins about Y).
+let shurikenGeo = null;
+const shurikenMat = new THREE.MeshStandardMaterial({ color: 0xb8c0cc, metalness: 0.85, roughness: 0.3, emissive: 0x20242c });
+export function makeShurikenMesh() {
+  if (!shurikenGeo) {
+    const s = new THREE.Shape(), R = 0.13, r = 0.035;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2, rr = i % 2 ? r : R;
+      i ? s.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : s.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    }
+    s.holes.push(new THREE.Path().absarc(0, 0, 0.012, 0, Math.PI * 2, true));
+    shurikenGeo = new THREE.ExtrudeGeometry(s, { depth: 0.008, bevelEnabled: false });
+    shurikenGeo.rotateX(Math.PI / 2); shurikenGeo.translate(0, 0.004, 0);
+  }
+  const m = new THREE.Mesh(shurikenGeo, shurikenMat); m.castShadow = true; return m;
+}
 function makeBow(armL) {
   const R = 0.78, arc = Math.PI * 0.72;
   const g = new THREE.TorusGeometry(R, 0.013, 5, 18, arc);
@@ -215,6 +231,7 @@ function mix(a, b, k) {
   for (const key of ['yaw', 'pitch', 'reach', 'lean', 'twist', 'crouch', 'wrist', 'wristYaw', 'lBlend']) o[key] = lerp(a[key] ?? 0, b[key] ?? 0, k);
   return o;
 }
+const easeInOut = (k) => (k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k));
 const easeOut = (k) => 1 - (1 - k) * (1 - k);
 const easeIn = (k) => k * k;
 
@@ -252,11 +269,13 @@ function applyPose(fig, pose, extra = {}) {
   if (extra.sneak) {
     fig.body.position.y = -extra.sneak.drop;
     fig.body.rotation.x = pose.lean * 0.25 + (extra.bodyPitch || 0);
+    fig.body.rotation.y = 0;
     for (let i = 0; i < 2; i++) fig.legs[i].rotation.x = extra.sneak.thigh[i];
     for (let i = 0; i < 2; i++) h[i ? 'shin.L' : 'shin.R'] = extra.sneak.knee[i];
   } else {
     fig.body.position.y = -cr * 0.42;
     fig.body.rotation.x = pose.lean * 0.25 + (extra.bodyPitch || 0);
+    fig.body.rotation.y = extra.spin || 0; // the whirlwind art turns the whole body once round
     for (let i = 0; i < 2; i++) {
       fig.legs[i].rotation.x = (extra.legs ? extra.legs[i] : 0) - cr * (i ? 0.9 : 0.5);
       // knees take up the crouch so the feet stay near the floor; a little flex while striding
@@ -294,6 +313,8 @@ function sheathe(fig, calm, dt, pose) {
 // guardLow: 0 = the incoming weapon is high (or none), 1 = it comes in low (spear thrust at hip
 // height); the guard pose eases toward that height so the blade meets the attack.
 // guardSide: -1 = the weapon comes at your left, +1 = at your right (low guard turns to meet it).
+// where the left arm would be without a throw (same formula as applyPose)
+const LREST = (pose) => ({ lPitch: pose.lPitch ?? pose.pitch * 0.7 + 0.3, lYaw: pose.lYaw ?? pose.yaw * 0.5 - 0.6 });
 export function posePlayer(fig, p, { calm = false, dt = 1 / 60, guardLow = 0, guardSide = 0 } = {}) {
   const k = Math.min(1, dt * 30); // ~1/30 s to settle
   fig.guardLow = (fig.guardLow || 0) + (guardLow - (fig.guardLow || 0)) * k;
@@ -345,6 +366,34 @@ export function posePlayer(fig, p, { calm = false, dt = 1 / 60, guardLow = 0, gu
     case 'guardbroken':
       pose = { ...POSES.neutral, lean: 0.5, crouch: 0.35, pitch: 0.9, yaw: 0.2 };
       break;
+    case 'art': {
+      const art = c.arts[p.artName];
+      if (!art) break;
+      if (p.artName === 'whirl') {
+        // low crouch with the blade drawn back to the left, then one full turn with the blade level
+        const s = art.strikes[0], t = p.t;
+        const wind = { yaw: 2.0, pitch: 0.35, reach: -0.05, lean: 0.3, twist: 0.8, crouch: 0.4 };
+        const flat = { yaw: -1.3, pitch: 0.15, reach: 0.25, lean: 0.25, twist: -0.4, crouch: 0.35 };
+        if (t < s.at) pose = mix(POSES.rest, wind, easeOut(t / s.at));
+        else if (t < s.at + s.active) { const k = (t - s.at + 1) / s.active; pose = mix(wind, flat, easeOut(Math.min(1, k * 2))); extra.spin = -Math.PI * 2 * easeInOut(k); }
+        else pose = mix(flat, POSES.rest, easeOut(clamp((t - s.at - s.active) / (art.frames - s.at - s.active), 0, 1)));
+        trail = t >= s.at - 1 && t < s.at + s.active + 2;
+        extra.legs = [0.5, -0.5];
+      } else {
+        // two overhead cuts: the second rises straight out of the first
+        const [s1, s2] = art.strikes, t = p.t, O = POSES.overhead;
+        const heavyWind = { ...O.wind, pitch: O.wind.pitch - 0.2, lean: -0.25 };
+        const low = { ...O.end, crouch: 0.3, lean: 0.45 };
+        if (t < s1.at) pose = mix(POSES.rest, heavyWind, easeOut(t / s1.at));
+        else if (t < s1.at + s1.active) pose = mix(heavyWind, low, easeIn((t - s1.at + 1) / s1.active));
+        else if (t < s2.at) pose = mix(low, heavyWind, easeOut(clamp((t - s1.at - s1.active) / (s2.at - s1.at - s1.active), 0, 1)));
+        else if (t < s2.at + s2.active) pose = mix(heavyWind, { ...low, crouch: 0.4, lean: 0.55 }, easeIn((t - s2.at + 1) / s2.active));
+        else pose = mix({ ...low, crouch: 0.4, lean: 0.55 }, POSES.rest, easeOut(clamp((t - s2.at - s2.active) / (art.frames - s2.at - s2.active), 0, 1)));
+        trail = (t >= s1.at - 1 && t < s1.at + s1.active + 2) || (t >= s2.at - 1 && t < s2.at + s2.active + 2);
+        extra.legs = [0.6, -0.35];
+      }
+      break;
+    }
     case 'mikiri':
       pose = { ...POSES.neutral, lean: 0.35, crouch: 0.25, pitch: 0.3 };
       extra.legs = [0.8, -0.3];
@@ -369,7 +418,17 @@ export function posePlayer(fig, p, { calm = false, dt = 1 / 60, guardLow = 0, gu
       extra.bodyPitch = 0.3;
       break;
   }
-  pose = sheathe(fig, calm && p.state === 'free', dt, pose);
+  pose = sheathe(fig, calm && p.state === 'free' && p.throwT < 0, dt, pose);
+  if (p.throwT >= 0) {
+    // shuriken: the free left hand cocks back by the ear, then flicks forward
+    const S = config.shuriken, t = p.throwT;
+    const r = LREST(pose), cock = { lPitch: -2.2, lYaw: 0.7 }, fling = { lPitch: -0.25, lYaw: -0.35 };
+    let from, to, k;
+    if (t < S.startup) { from = r; to = cock; k = easeOut(t / S.startup); }
+    else if (t < S.startup + 3) { from = cock; to = fling; k = (t - S.startup + 1) / 3; }
+    else { from = fling; to = r; k = easeOut(clamp((t - S.startup - 3) / (S.frames - S.startup - 3), 0, 1)); }
+    pose = { ...pose, lPitch: lerp(from.lPitch, to.lPitch, k), lYaw: lerp(from.lYaw, to.lYaw, k), lBlend: 1 };
+  }
   if (p.crouch) {
     // Sneaking: hips dropped low, back hunched forward, one knee nearly on the ground; short shuffling steps.
     pose = { ...pose, lean: Math.max(pose.lean ?? 0, 0.5), crouch: 0 };

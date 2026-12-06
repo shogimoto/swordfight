@@ -15,6 +15,7 @@ import { difficultyMods } from '../combat/difficulty.js';
 import { updatePerception, alert } from '../stealth/perception.js';
 import { dist2D } from './math.js';
 import { updateArrows } from '../combat/arrows.js';
+import { updateShuriken } from '../combat/shuriken.js';
 
 export function createSim({ seed = 1234, bossAI = true, player = [0, -4], boss = [0, 3], opponent = 'boss', difficulty = 'normal', mode = 'duel', spawnAt = null } = {}) {
   const world = buildWorld(mode);
@@ -33,6 +34,7 @@ export function createSim({ seed = 1234, bossAI = true, player = [0, -4], boss =
     enemies: [],
     arrows: [], // in flight or stuck (src/combat/arrows.js)
     nextArrowId: 0,
+    shuriken: [], // your thrown stars, in flight or stuck (src/combat/shuriken.js)
     checkpoint: spawnAt,
     onDeathblow: performDeathblow,
     onJumpKick: performJumpKick,
@@ -91,6 +93,7 @@ export function stepSim(sim, input) {
   for (const e of sim.enemies) if (e.state !== 'dead') resolveBossAttack(sim, e);
   resolvePlayerAttack(sim);
   updateArrows(sim);
+  updateShuriken(sim);
 
   // bodies
   for (const e of sim.enemies) {
@@ -139,6 +142,7 @@ function levelTriggers(sim) {
     sim.checkpoint = sh.id;
     p.stats.vitality = p.stats.maxVitality;
     p.stats.posture = 0;
+    p.ammo = Math.max(p.ammo, config.shuriken.ammo);
     sim.events.push({ type: 'checkpoint', id: sh.id });
   }
   // entering the dojo seals the door and wakes the boss
@@ -169,6 +173,8 @@ export function hashSim(sim) {
     p.pos.x, p.pos.y, p.pos.z, p.yaw, p.t, p.stats.vitality, p.stats.posture, p.guardT, p.combo];
   let str = '';
   for (const a of sim.arrows) nums.push(a.x, a.y, a.z, a.t);
+  for (const s of sim.shuriken) nums.push(s.x, s.y, s.z, s.t);
+  nums.push(p.ammo, p.throwT);
   for (const b of sim.enemies) {
     nums.push(b.pos.x, b.pos.z, b.yaw, b.t, b.stats.vitality, b.stats.posture, b.deathblows, b.turtle, b.meter);
     str += b.state + (b.moveName || '') + b.awareness;

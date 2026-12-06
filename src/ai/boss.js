@@ -164,7 +164,7 @@ export function updateEnemy(sim, b) {
   if (sim.activeFrame - b.lastBlockAt > 90) b.blockStreak = 0;
 
   b.t++;
-  b.walking = 0; // set again below by whatever moves him this frame (drives the walk cycle)
+  b.walking = 0; b.backing = false; // set again below by whatever moves him this frame (drives the walk cycle)
   switch (b.state) {
     case 'dormant':
     case 'patrol':
@@ -209,7 +209,7 @@ export function updateEnemy(sim, b) {
         const sx = -Math.cos(b.yaw) * b.strafeDir, sz = Math.sin(b.yaw) * b.strafeDir;
         b.pos.x += sx * c.strafeSpeed * DT;
         b.pos.z += sz * c.strafeSpeed * DT;
-        if (d < ai.closeRange - 0.8) { const k = c.walkSpeed * (ai.backOff ?? 0.6) * DT; b.pos.x -= Math.sin(b.yaw) * k; b.pos.z -= Math.cos(b.yaw) * k; }
+        if (d < ai.closeRange - 0.8) { const k = c.walkSpeed * (ai.backOff ?? 0.6) * DT; b.pos.x -= Math.sin(b.yaw) * k; b.pos.z -= Math.cos(b.yaw) * k; b.backing = true; }
       }
       b.plan--;
       if (sim.bossAI && (b.state === 'idle' ? b.t % ai.thinkEvery === 0 : b.plan <= 0 || b.t % ai.thinkEvery === 0 && b.t > 20)) {
