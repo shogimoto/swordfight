@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 const stockCompile = THREE.Material.prototype.onBeforeCompile;
 
-export function mergeStatic(parent, { candidates = null, exclude = new Set() } = {}) {
+export function mergeStatic(parent, { candidates = null, exclude = new Set(), cell = 60 } = {}) {
   parent.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(parent.matrixWorld).invert();
   const groups = new Map();
@@ -17,8 +17,11 @@ export function mergeStatic(parent, { candidates = null, exclude = new Set() } =
     for (const c of o.children) visit(c);
   };
   for (const o of candidates || parent.children) visit(o);
+  // merge per material *and* per spatial cell, so frustum culling still skips what is off screen
+  const wp = new THREE.Vector3();
   for (const m of list) {
-    const key = `${m.material.uuid}|${m.castShadow}|${m.receiveShadow}`;
+    m.getWorldPosition(wp);
+    const key = `${m.material.uuid}|${m.castShadow}|${m.receiveShadow}|${Math.floor(wp.x / cell)},${Math.floor(wp.z / cell)}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(m);
   }

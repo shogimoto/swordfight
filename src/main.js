@@ -11,6 +11,7 @@ import { buildOutdoor } from './world/outdoor.js';
 import { lockedTarget } from './combat/targets.js';
 import { createScreenFx } from './fx/screen.js';
 import { createFigure, posePlayer, poseBoss, bladeWorld } from './fx/characters.js';
+import { whenFighterReady } from './fx/fighterMesh.js';
 import { createTrail } from './fx/trail.js';
 import { createSparks } from './fx/sparks.js';
 import { createCameraRig } from './fx/camera.js';
@@ -99,6 +100,10 @@ function newGame(mode = state.mode, { fromStart = false } = {}) {
   document.querySelectorAll('[data-opp]').forEach((b) => b.classList.toggle('sel', b.dataset.opp === state.mode));
 }
 newGame();
+// Compile every shader up front (grass, water, fighters...) so nothing stutters the first time it
+// comes into view; fighters attach once their glTF has loaded, so compile again then.
+renderer.compile(scene, camera);
+whenFighterReady(() => renderer.compile(scene, camera));
 
 // ---- events -> fx/audio ----------------------------------------------------
 const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
@@ -107,20 +112,20 @@ function handleEvent(e) {
   state.counts[e.type] = (state.counts[e.type] || 0) + 1;
   if (e.shake) rig.addShake(e.shake);
   switch (e.type) {
-    case 'perfectDeflect': sfx.perfect(); sparks.burst('perfect', e.at); screenFx.flash(0.35, '#fff6e0'); break;
-    case 'block': case 'bossBlock': sfx.block(); sparks.burst('block', e.at); break;
+    case 'perfectDeflect': devices.rumble(0.35, 70); sfx.perfect(); sparks.burst('perfect', e.at); screenFx.flash(0.35, '#fff6e0'); break;
+    case 'block': case 'bossBlock': if (e.type === 'block') devices.rumble(0.2, 60); sfx.block(); sparks.burst('block', e.at); break;
     case 'bossDeflect': sfx.perfect(); sparks.burst('perfect', e.at); break;
-    case 'playerHit': sfx.hit(); sparks.burst('hit', e.at); screenFx.hurt(0.7); break;
+    case 'playerHit': devices.rumble(0.8, 160); sfx.hit(); sparks.burst('hit', e.at); screenFx.hurt(0.7); break;
     case 'bossHit': sfx.hit(); sparks.burst('hit', e.at); break;
-    case 'grabbed': sfx.grab(); sparks.burst('hit', e.at); screenFx.hurt(1); hud.showBanner('Grabbed — dodge the 危 grab', 1300, 'red'); break;
+    case 'grabbed': devices.rumble(1, 300); sfx.grab(); sparks.burst('hit', e.at); screenFx.hurt(1); hud.showBanner('Grabbed — dodge the 危 grab', 1300, 'red'); break;
     case 'swing': sfx.swing(e.combo === 2); break;
     case 'bossMove':
       if (e.perilous) { sfx.perilous(); hud.perilous(Math.max(0.6, e.startup / 60), e.id); screenFx.perilous(); }
       else setTimeout(() => sfx.swing(e.move === 'overhead' || e.move === 'slashC'), Math.max(0, (e.startup - 6) * 16.7));
       break;
-    case 'postureBreak': sfx.postureBreak(); sparks.burst('perfect', e.at); screenFx.shockwave(e.at, e.who === 'boss' ? 0xffc070 : 0xff5040); if (e.who === 'player') hud.showBanner('Posture broken', 900, 'red'); break;
-    case 'deathblow': sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.6, '#ff2a10'); screenFx.shockwave(e.at, 0xff3020); if (e.kind === 'boss' || e.kind === 'trainee' || e.kind === 'brute') hud.showBanner('Deathblow', 1600, 'red big'); break;
-    case 'stealthKill': sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.45, '#ff2a10'); hud.showBanner(e.aerial ? 'Plunging deathblow' : 'Stealth deathblow', 1300, 'red'); break;
+    case 'postureBreak': devices.rumble(e.who === 'player' ? 0.9 : 0.5, 220); sfx.postureBreak(); sparks.burst('perfect', e.at); screenFx.shockwave(e.at, e.who === 'boss' ? 0xffc070 : 0xff5040); if (e.who === 'player') hud.showBanner('Posture broken', 900, 'red'); break;
+    case 'deathblow': devices.rumble(0.9, 260); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.6, '#ff2a10'); screenFx.shockwave(e.at, 0xff3020); if (e.kind === 'boss' || e.kind === 'trainee' || e.kind === 'brute') hud.showBanner('Deathblow', 1600, 'red big'); break;
+    case 'stealthKill': devices.rumble(0.7, 200); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.45, '#ff2a10'); hud.showBanner(e.aerial ? 'Plunging deathblow' : 'Stealth deathblow', 1300, 'red'); break;
     case 'mikiri': sfx.mikiri(); sparks.burst('dust', e.at); hud.showBanner('Mikiri counter', 900); break;
     case 'jumpKick': sfx.kick(); sparks.burst('dust', e.at); break;
     case 'sweepDodged': sparks.burst('dust', { ...e.at, y: e.at.y - 1.2 }); break;

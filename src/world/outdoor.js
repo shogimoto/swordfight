@@ -24,7 +24,7 @@ export function buildOutdoor(scene) {
 
   // ---- terrain ---------------------------------------------------------------
   const tw = 130, td = 240, tcx = 0, tcz = -100;
-  const geo = new THREE.PlaneGeometry(tw, td, 130, 240);
+  const geo = new THREE.PlaneGeometry(tw, td, 110, 200); // ~1.2 m grid
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   const col = new Float32Array(pos.count * 3);
@@ -190,7 +190,7 @@ export function buildOutdoor(scene) {
   root.add(trunkMesh, foliage);
 
   // ---- tall grass (instanced, wind + player bend) -------------------------------
-  const bladeGeo = new THREE.PlaneGeometry(0.09, 1.15, 1, 3);
+  const bladeGeo = new THREE.PlaneGeometry(0.09, 1.15, 1, 2);
   bladeGeo.translate(0, 0.575, 0);
   const grassUniforms = { uTime: { value: 0 }, uPlayer: { value: new THREE.Vector3(0, -99, 0) } };
   const grassMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide });
@@ -206,26 +206,30 @@ export function buildOutdoor(scene) {
       float push = (1.0 - smoothstep(0.2, 1.3, d)) * step(abs(wpos.y - uPlayer.y), 1.6);
       vec2 dir = d > 0.001 ? away / d : vec2(0.0);
       vec3 bend = vec3(w + dir.x * push * 0.9, -push * 0.45, w * 0.4 + dir.y * push * 0.9) * h * h;
-      transformed += (inverse(mat3(modelMatrix * instanceMatrix)) * bend);`);
+      // world -> blade space without a per-vertex inverse(): instance = rotation x axis scale, so
+      // inverse(m) * v = transpose(m) * v / scale^2 (root group has an identity transform)
+      mat3 gim = mat3(instanceMatrix);
+      transformed += (transpose(gim) * bend) / vec3(dot(gim[0], gim[0]), dot(gim[1], gim[1]), dot(gim[2], gim[2]));`);
   };
-  const blades = [];
+  // one instanced mesh per patch, so patches off screen are culled (a single mesh for all ~20k
+  // blades was always drawn in full)
+  const gcol = new THREE.Color();
   for (const [gx, gz, gr] of LEVEL.grass) {
     const n = Math.floor(Math.PI * gr * gr * 22);
+    const grass = new THREE.InstancedMesh(bladeGeo, grassMat, n);
     for (let i = 0; i < n; i++) {
       const a = rnd() * Math.PI * 2, rr = Math.sqrt(rnd()) * gr;
-      blades.push([gx + Math.cos(a) * rr, gz + Math.sin(a) * rr, 0.75 + rnd() * 0.5]);
+      const x = gx + Math.cos(a) * rr, z = gz + Math.sin(a) * rr, sy = 0.75 + rnd() * 0.5;
+      q.setFromAxisAngle(pv.set(0, 1, 0), rnd() * Math.PI);
+      mtx.compose(pv.set(x, terrainHeight(x, z) - 0.02, z), q, sc.set(1, sy, 1));
+      grass.setMatrixAt(i, mtx);
+      grass.setColorAt(i, gcol.setHSL(0.2 + rnd() * 0.05, 0.35, 0.28 + rnd() * 0.12));
     }
+    grass.computeBoundingSphere();
+    grass.boundingSphere.radius += 1.5; // wind / bend displacement
+    grass.receiveShadow = true;
+    root.add(grass);
   }
-  const grass = new THREE.InstancedMesh(bladeGeo, grassMat, blades.length);
-  const gcol = new THREE.Color();
-  blades.forEach(([x, z, s], i) => {
-    q.setFromAxisAngle(pv.set(0, 1, 0), rnd() * Math.PI);
-    mtx.compose(pv.set(x, terrainHeight(x, z) - 0.02, z), q, sc.set(1, s, 1));
-    grass.setMatrixAt(i, mtx);
-    grass.setColorAt(i, gcol.setHSL(0.2 + rnd() * 0.05, 0.35, 0.28 + rnd() * 0.12));
-  });
-  grass.receiveShadow = true;
-  root.add(grass);
 
   // ---- sky: stars + low moon ------------------------------------------------------
   const starGeo = new THREE.BufferGeometry();

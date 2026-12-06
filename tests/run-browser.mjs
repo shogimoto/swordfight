@@ -64,6 +64,35 @@ await page.keyboard.press('KeyQ');
 await page.waitForTimeout(1500);
 const lock = await page.evaluate(() => window.__dojo.game.sim.player.lockOn);
 lock ? ok('Q locks on') : fail('Q locks on', 'lockOn false');
+// --- gamepad through the device layer (fake Gamepad API object) ---------------
+await page.evaluate(() => {
+  const pad = { connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+  window.__fakePad = pad;
+  navigator.getGamepads = () => [pad];
+});
+const swings0 = await page.evaluate(() => window.__dojo.game.counts.swing || 0);
+let padSwing = false;
+for (let i = 0; i < 12 && !padSwing; i++) {
+  await page.evaluate(() => { window.__fakePad.buttons[7].value = 0.6; }); // RT half pulled
+  await page.waitForTimeout(80);
+  await page.evaluate(() => { window.__fakePad.buttons[7].value = 0; });
+  await page.waitForTimeout(150);
+  padSwing = await page.evaluate((n) => (window.__dojo.game.counts.swing || 0) > n, swings0);
+}
+padSwing ? ok('gamepad: half-pulled RT attacks') : fail('gamepad trigger attack', 'no swing');
+// The duel boss may be hitting us (stun stops movement), so try a few times.
+let padMoved = false;
+for (let i = 0; i < 6 && !padMoved; i++) {
+  const pp0 = await page.evaluate(() => ({ ...window.__dojo.game.sim.player.pos }));
+  await page.evaluate(() => { window.__fakePad.axes[0] = 0.3; window.__fakePad.axes[1] = -0.3; }); // gentle diagonal
+  await page.waitForTimeout(400);
+  const pp1 = await page.evaluate(() => ({ ...window.__dojo.game.sim.player.pos }));
+  padMoved = Math.hypot(pp1.x - pp0.x, pp1.z - pp0.z) > 0.2;
+}
+await page.evaluate(() => { window.__fakePad.axes[0] = 0; window.__fakePad.axes[1] = 0; });
+padMoved ? ok('gamepad: gentle diagonal stick walks (radial deadzone)') : fail('gamepad stick', 'did not move');
+await page.evaluate(() => { navigator.getGamepads = () => []; });
+
 await page.keyboard.press('Tab');
 const tweakOpen = await page.evaluate(() => document.getElementById('tweak').classList.contains('open'));
 tweakOpen ? ok('Tab opens the tweak panel') : fail('Tab opens the tweak panel', 'panel closed');

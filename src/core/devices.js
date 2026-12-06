@@ -13,6 +13,8 @@ const KEYMAP = {
 };
 // Standard gamepad mapping (Xbox names / PlayStation names)
 const PAD = { jump: 0 /* A / Cross */, dodge: 1 /* B / Circle */, deflect: 4 /* LB / L1 */, attack: 5 /* RB / R1 */, crouch: 10 /* L3 */, lockon: 11 /* R3 */, restart: 8, pause: 9 };
+// Triggers double the shoulder buttons (LT/L2 = deflect, RT/R2 = attack) for players who prefer them.
+const TRIGGER = { deflect: 6, attack: 7 };
 
 export function createDevices(canvas) {
   const keys = new Set();
@@ -55,10 +57,15 @@ export function createDevices(canvas) {
     mouse.dx += e.movementX; mouse.dy += e.movementY;
   });
 
-  const dz = (v) => {
-    const d = config.input.padDeadzone;
-    return Math.abs(v) < d ? 0 : (v - Math.sign(v) * d) / (1 - d);
+  // Radial deadzone: the whole stick vector is rescaled, so diagonals and slow walks stay smooth
+  // (a per-axis deadzone snaps gentle diagonals onto the axes). Optional response curve for look.
+  const stick = (x, y, curve = 1) => {
+    const d = config.input.padDeadzone, m = Math.hypot(x, y);
+    if (m < d) return [0, 0];
+    const k = Math.pow(Math.min(1, (m - d) / (1 - d)), curve) / m;
+    return [x * k, y * k];
   };
+  const btn = (pad, i) => !!pad.buttons[i] && (pad.buttons[i].pressed || pad.buttons[i].value > config.input.padTriggerThreshold);
 
   function readPad() {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -80,13 +87,13 @@ export function createDevices(canvas) {
 
       const pad = readPad();
       if (pad) {
-        const b = pad.buttons.map((x) => x.pressed);
+        const b = pad.buttons.map((x, i) => (i === TRIGGER.deflect || i === TRIGGER.attack ? btn(pad, i) : x.pressed));
         const edge = (i) => b[i] && !padPrev[i];
-        const lx = dz(pad.axes[0] || 0), ly = dz(pad.axes[1] || 0);
+        const [lx, ly] = stick(pad.axes[0] || 0, pad.axes[1] || 0);
         if (lx || ly || b.some(Boolean)) meta.usingPad = true;
         mx += lx; my -= ly;
-        for (const a of ['attack', 'deflect', 'dodge', 'jump', 'lockon']) if (edge(PAD[a])) inp.pressed[a] = true;
-        if (b[PAD.deflect]) deflect = true;
+        for (const a of ['attack', 'deflect', 'dodge', 'jump', 'lockon']) if (edge(PAD[a]) || (a in TRIGGER && edge(TRIGGER[a]))) inp.pressed[a] = true;
+        if (b[PAD.deflect] || b[TRIGGER.deflect]) deflect = true;
         if (edge(PAD.crouch)) padCrouch = !padCrouch;
         if (edge(PAD.restart)) meta.restart = true;
         if (edge(PAD.pause)) meta.pause = true;
@@ -105,10 +112,23 @@ export function createDevices(canvas) {
       mouse.dx = mouse.dy = 0;
       const pad = readPad();
       if (pad) {
-        yaw -= dz(pad.axes[2] || 0) * config.input.padLookSpeed * dt;
-        pitch += dz(pad.axes[3] || 0) * config.input.padLookSpeed * dt * 0.6;
+        const I = config.input;
+        const [rx, ry] = stick(pad.axes[2] || 0, pad.axes[3] || 0, I.padLookCurve);
+        yaw -= rx * I.padLookSpeed * dt;
+        pitch += ry * I.padLookSpeed * dt * I.padPitchScale * (I.padInvertY ? -1 : 1);
       }
       return { yaw, pitch };
+    },
+    // Short vibration (strength 0..1). Only when the last input came from a controller.
+    rumble(strength, ms) {
+      if (!config.input.padRumble || !meta.usingPad) return;
+      const pad = readPad();
+      const act = pad && (pad.vibrationActuator || (pad.hapticActuators && pad.hapticActuators[0]));
+      if (!act) return;
+      try {
+        if (act.playEffect) act.playEffect('dual-rumble', { duration: ms, strongMagnitude: strength, weakMagnitude: Math.min(1, strength * 1.3) });
+        else if (act.pulse) act.pulse(strength, ms);
+      } catch { /* unsupported */ }
     },
   };
 }

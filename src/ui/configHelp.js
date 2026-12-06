@@ -7,7 +7,12 @@ const EXACT = {
   'input.deflectBufferFrames': 'Same, for deflect. Kept short so an early press does not fire a late, mistimed deflect.',
   'input.mouseSensitivity': 'Mouse look speed.',
   'input.padLookSpeed': 'Right-stick camera speed (radians per second at full tilt).',
-  'input.padDeadzone': 'Stick drift you ignore. Raise if the character creeps on its own.',
+  'input.padDeadzone': 'Stick drift you ignore (measured on the whole stick, not per axis). Raise if the character creeps or the camera drifts on its own.',
+  'input.padLookCurve': 'Camera stick response. 1 = linear; higher values make small tilts slower for fine aiming while full tilt stays as fast.',
+  'input.padPitchScale': 'Vertical camera speed as a fraction of the horizontal speed.',
+  'input.padInvertY': 'Invert the camera stick up/down.',
+  'input.padTriggerThreshold': 'How far a trigger (RT/LT, R2/L2) must be pulled to count as attack/deflect.',
+  'input.padRumble': 'Controller vibration on hits, deflects and deathblows, where the browser supports it.',
 
   'combat.hitstop.perfectDeflect': 'Freeze frames on a perfect deflect. Higher = weightier, punchier clang; too high feels sticky.',
   'combat.hitstop.block': 'Freeze frames on a plain block.',

@@ -17,6 +17,11 @@ export const config = {
     mouseSensitivity: 0.0025,
     padLookSpeed: 3.2, // rad/s at full stick
     padDeadzone: 0.18,
+    padLookCurve: 1.6,  // response curve for the camera stick: 1 = linear, higher = finer aim near the centre
+    padPitchScale: 0.6, // vertical camera speed relative to horizontal
+    padInvertY: false,
+    padTriggerThreshold: 0.35, // how far RT/LT must be pulled to count as a press
+    padRumble: true,    // controller vibration on hits, deflects and deathblows (where the browser supports it)
   },
 
   combat: {
