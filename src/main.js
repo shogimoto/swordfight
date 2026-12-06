@@ -122,6 +122,7 @@ const loop = createLoop({
     sparks.update(dt);
 
     const look = state.paused ? { yaw: 0, pitch: 0 } : devices.look(dt);
+    if (camera.fov !== config.camera.fov) { camera.fov = config.camera.fov; camera.updateProjectionMatrix(); }
     rig.update(dt, look, playerFig.root.position, bossFig.root.position, p.lockOn);
     renderer.render(scene, camera);
     hud.update(sim, project, state.showFrames);

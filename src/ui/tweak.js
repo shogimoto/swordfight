@@ -1,5 +1,6 @@
 // Live tweak panel generated from config.js. Edits mutate the live config immediately.
 import { config } from '../config.js';
+import { describeConfig } from './configHelp.js';
 
 const DEFAULTS = JSON.parse(JSON.stringify(config));
 const STORE = 'dojo-config-overrides';
@@ -35,7 +36,7 @@ export function loadOverrides() {
 export function createTweakPanel(root, onChange) {
   const groups = {};
   const paths = walk(config, [], []).filter((p) => p[0] !== 'arena');
-  let html = '<div class="tw-head"><b>Config</b> <button data-a="copy">Copy JSON (changes)</button> <button data-a="reset">Reset all</button> <span class="tw-note">saved in this browser · Tab / F2 to close</span></div><div class="tw-body">';
+  let html = '<div class="tw-head"><b>Config</b> <button data-a="copy">Copy JSON (changes)</button> <button data-a="reset">Reset all</button> <span class="tw-note">saved in this browser · Tab / F2 to close · hover a value for what it does</span><div class="tw-info">Frames are at 60 per second (6 frames = 0.1 s).</div></div><div class="tw-body">';
   for (const p of paths) {
     const g = p.slice(0, Math.min(p.length - 1, 3)).join('.');
     (groups[g] ||= []).push(p);
@@ -44,12 +45,21 @@ export function createTweakPanel(root, onChange) {
     html += `<details${/deflect|hitstop|^player$|^boss$/.test(g) ? ' open' : ''}><summary>${g}</summary>`;
     for (const p of list) {
       const id = p.join('.');
-      const label = p.slice(Math.min(p.length - 1, 3)).join('.');
-      html += `<label title="${id}"><span>${label}</span><input type="number" step="any" data-p="${id}" value="${get(config, p)}"></label>`;
+      const help = describeConfig(p, config);
+      const label = help.label || p.slice(Math.min(p.length - 1, 3)).join('.');
+      const tip = (help.tip ? help.tip + '\n' : '') + '[' + id + ']';
+      html += `<label title="${tip.replace(/"/g, '&quot;')}" data-tip="${(help.tip || '').replace(/"/g, '&quot;')}"><span>${label}</span><input type="number" step="any" data-p="${id}" value="${get(config, p)}"></label>`;
     }
     html += '</details>';
   }
   root.innerHTML = html + '</div>';
+  const info = root.querySelector('.tw-info');
+  const showTip = (e) => {
+    const l = e.target.closest && e.target.closest('label[data-tip]');
+    if (l) info.textContent = l.dataset.tip || l.title;
+  };
+  root.addEventListener('mouseover', showTip);
+  root.addEventListener('focusin', showTip);
   root.addEventListener('input', (e) => {
     const inp = e.target;
     if (!inp.dataset.p) return;
