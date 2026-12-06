@@ -12,6 +12,7 @@ import { lockedTarget } from './combat/targets.js';
 import { createScreenFx } from './fx/screen.js';
 import { createFigure, posePlayer, poseBoss, bladeWorld } from './fx/characters.js';
 import { whenFighterReady } from './fx/fighterMesh.js';
+import { createPadMenu } from './ui/padMenu.js';
 import { createTrail } from './fx/trail.js';
 import { createSparks } from './fx/sparks.js';
 import { createCameraRig } from './fx/camera.js';
@@ -67,6 +68,7 @@ window.__dojo.renderer = renderer;
 window.__dojo.game = state;
 window.__dojo.rig = rig;
 window.__dojo.playerFig = playerFig;
+window.__dojo.devices = devices;
 
 function buildEnemyViews(sim) {
   for (const v of enemyViews) { scene.remove(v.fig.root); v.trail.dispose(); }
@@ -103,6 +105,10 @@ newGame();
 // Compile every shader up front (grass, water, fighters...) so nothing stutters the first time it
 // comes into view; fighters attach once their glTF has loaded, so compile again then.
 renderer.compile(scene, camera);
+// Load the inlined glyph font now. Browsers only fetch a web font when text using it is first shown;
+// the 危 warning is visible for well under a second, so it used to vanish while the font was still
+// loading (font-display: block hides text meanwhile). Preloading makes it ready before any fight.
+if (document.fonts) document.fonts.load('700 84px "Dojo Glyphs"', '危死剣心道場◆◐→≈').catch(() => {});
 whenFighterReady(() => renderer.compile(scene, camera));
 
 // ---- events -> fx/audio ----------------------------------------------------
@@ -141,7 +147,7 @@ function handleEvent(e) {
     case 'wallBreak': setTimeout(() => { dojo.breakWall(state.sim.boss.pos); sfx.wallBreak(); rig.addShake(0.5); screenFx.flash(0.4, '#dfe6ff'); music.start(); }, 900); break;
     case 'enemyKilled': if (e.kind === 'brute') hud.showBanner('The warden falls', 1800); break;
     case 'bossDefeated': music.stop(); hud.showBanner('Victory · press R to play again', 6000, 'big'); break;
-    case 'playerDied': music.stop(); sfx.death(); hud.showBanner(state.mode === 'level' ? `死 · press R / Back to return to ${state.checkpoint ? 'the shrine' : 'the start'}` : '死 · press R / Back to retry', 6000, 'red big'); break;
+    case 'playerDied': music.stop(); sfx.death(); hud.showBanner(state.mode === 'level' ? `死 · press R / A to return to ${state.checkpoint ? 'the shrine' : 'the start'}` : '死 · press R / A to retry', 6000, 'red big'); break;
   }
 }
 
@@ -156,6 +162,7 @@ const loop = createLoop({
     if (devices.meta.restart) { devices.meta.restart = false; newGame(); }
     if (devices.meta.pause) { devices.meta.pause = false; setPaused(!state.paused); }
     if (state.paused) return;
+    devices.meta.dead = state.sim.player.state === 'dead';
     const input = devices.sample(rig.yaw);
     const events = stepSim(state.sim, input);
     for (const e of events) handleEvent(e);
@@ -196,6 +203,7 @@ const loop = createLoop({
     rig.update(dt, look, playerFig.root.position, tv ? tv.fig.root.position : null, !!tv, sim.world);
     renderer.render(scene, camera);
     adaptResolution(dt);
+    padMenu.update(dt);
     hud.update(sim, project, state.showFrames);
   },
 });
@@ -247,10 +255,12 @@ function toggleTweak() {
 }
 document.getElementById('tweak-btn').addEventListener('click', (e) => { e.stopPropagation(); toggleTweak(); });
 
+let padMenu = null; // gamepad menu control, created below
 function setPaused(p) {
   state.paused = p;
   overlay.classList.toggle('hidden', !p);
-  if (!p) { initAudio(); sfx.ambience(); }
+  if (!p) { initAudio(); sfx.ambience(); devices.syncPad(); }
+  else padMenu?.clear();
 }
 function requestLock() {
   try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch { /* headless */ }
@@ -282,6 +292,15 @@ document.getElementById('easy').addEventListener('change', (e) => {
 });
 
 addEventListener('gamepadconnected', () => { devices.meta.usingPad = true; });
+
+// gamepad control of the overlay and the tweak panel
+padMenu = createPadMenu({
+  devices, overlay, tweakRoot,
+  isPaused: () => state.paused, isTweakOpen: () => state.tweakOpen,
+  toggleTweak: () => { toggleTweak(); devices.syncPad(); },
+  resume: () => { state.started = true; setPaused(false); },
+  pause: () => setPaused(true),
+});
 
 if (params.has('autostart')) setPaused(false);
 loop.start();

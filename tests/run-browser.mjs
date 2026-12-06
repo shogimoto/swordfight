@@ -114,6 +114,32 @@ const lv = await page.evaluate(() => ({ enemies: window.__dojo.game.sim.enemies.
 lv.enemies >= 4 && lv.frame > 20 ? ok(`level mode runs (${lv.enemies} enemies)`) : fail('level mode runs', JSON.stringify(lv));
 await page.screenshot({ path: resolve(outDir, 'level.png') });
 
+// --- the 危 perilous warning as the player sees it: font ready before the first warning, and the
+// warning element really draws the glyph (not an empty/fallback box) when a perilous move starts ---
+await page.goto(pathToFileURL(file).href + '?defaults&mode=boss&autostart');
+await page.waitForFunction(() => window.__dojo && window.__dojo.game && window.__dojo.game.sim && window.__dojo.game.sim.frame > 5, null, { timeout: 15000 });
+const earlyFont = await page.evaluate(() => document.fonts.check('700 84px "Dojo Glyphs"', '危'));
+earlyFont ? ok('glyph font is loaded before the first perilous warning') : fail('glyph font preload', 'not loaded at startup');
+await page.evaluate(() => { const d = window.__dojo; d.forceBossString(d.game.sim, 'thrust'); }); // perilous thrust
+const kanjiShot = await page.evaluate(() => new Promise((done) => {
+  const k = document.getElementById('kanji');
+  const t0 = performance.now();
+  const tick = () => {
+    const cs = getComputedStyle(k);
+    if (cs.display !== 'block') { if (performance.now() - t0 < 5000) requestAnimationFrame(tick); else done({ shown: false }); return; }
+    const c = document.createElement('canvas').getContext('2d');
+    c.font = `${cs.fontWeight} 84px ${cs.fontFamily}`; const withFont = c.measureText(k.textContent).width;
+    c.font = `${cs.fontWeight} 84px monospace`; const fallback = c.measureText(k.textContent).width;
+    // freeze a copy of the warning exactly as drawn this frame, for the screenshot below
+    const copy = k.cloneNode(true); copy.id = 'kanji-copy'; copy.style.cssText = k.style.cssText + ';position:fixed;font:' + cs.font + ';color:' + cs.color + ';text-shadow:' + cs.textShadow + ';display:block;z-index:9';
+    document.body.appendChild(copy);
+    done({ shown: true, text: k.textContent, ready: document.fonts.check(`${cs.fontWeight} 84px ${cs.fontFamily}`, k.textContent), withFont, fallback });
+  };
+  tick();
+}));
+await page.screenshot({ path: resolve(outDir, 'kanji.png') });
+kanjiShot.shown && kanjiShot.ready && kanjiShot.withFont !== kanjiShot.fallback ? ok(`perilous warning shows ${kanjiShot.text} with the inlined font (test-results/kanji.png)`) : fail('perilous kanji', JSON.stringify(kanjiShot));
+
 // --- inlined glyph font (kanji like 死 / 危 must not depend on system fonts) ----------
 const glyphFont = await page.evaluate(async () => {
   await document.fonts.load('bold 40px "Dojo Glyphs"', '死危剣心道場◆');
@@ -125,6 +151,50 @@ const glyphFont = await page.evaluate(async () => {
   return { faces: faces.map((f) => f.status), a, b };
 });
 glyphFont.faces.includes('loaded') && glyphFont.a !== glyphFont.b ? ok('inlined glyph font loads and draws 死 / 危') : fail('glyph font', JSON.stringify(glyphFont));
+
+// --- gamepad drives the menus (fresh page, start overlay showing) ------------------
+await page.goto(pathToFileURL(file).href + '?defaults');
+await page.waitForFunction(() => window.__dojo && window.__dojo.game && window.__dojo.game.sim, null, { timeout: 15000 });
+await page.evaluate(() => {
+  const pad = { connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+  window.__fakePad = pad; navigator.getGamepads = () => [pad];
+});
+const press = async (i) => {
+  await page.evaluate((i) => { window.__fakePad.buttons[i].pressed = true; window.__fakePad.buttons[i].value = 1; }, i);
+  // headless software-GL frames are slow: hold until at least two frames have rendered
+  const t0 = await page.evaluate(() => window.__dojo.game.time);
+  await page.waitForFunction((t0) => window.__dojo.game.time > t0 + 0.04, t0, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(60);
+  await page.evaluate((i) => { window.__fakePad.buttons[i].pressed = false; window.__fakePad.buttons[i].value = 0; }, i);
+  await page.waitForTimeout(250);
+};
+await press(15); // D-pad right: focus the first item
+await press(15); // ... then the next mode to the right
+await press(15);
+const focusedOpp = await page.evaluate(() => document.querySelector('.pad-focus')?.dataset.opp || document.querySelector('.pad-focus')?.textContent);
+await press(0); // A
+await page.waitForTimeout(200);
+const menuRes = await page.evaluate(() => ({ paused: window.__dojo.game.paused, mode: window.__dojo.game.mode }));
+!menuRes.paused && menuRes.mode === focusedOpp ? ok(`gamepad: D-pad + A pick a mode in the menu (${menuRes.mode})`) : fail('gamepad menu pick', JSON.stringify({ focusedOpp, ...menuRes }));
+const jumpedFromMenuA = await page.evaluate(() => window.__dojo.game.sim.player.state === 'air');
+!jumpedFromMenuA ? ok('gamepad: the menu A press does not leak into the game') : fail('menu A leak', 'player jumped');
+await press(9); // Start pauses
+await page.waitForTimeout(100);
+const pausedByStart = await page.evaluate(() => window.__dojo.game.paused);
+await press(1); // B continues
+await page.waitForTimeout(100);
+const resumedByB = await page.evaluate(() => !window.__dojo.game.paused);
+pausedByStart && resumedByB ? ok('gamepad: Start pauses, B continues') : fail('gamepad pause', JSON.stringify({ pausedByStart, resumedByB }));
+await press(3); // Y opens the tweak panel
+const before = await page.evaluate(() => document.querySelector('#tweak details[open] input')?.value);
+await press(13); await press(13); await press(13); // down onto a value
+const focusTag = await page.evaluate(() => document.querySelector('#tweak .pad-focus')?.tagName);
+await press(15); // right: increase it
+const tw = await page.evaluate(() => { const el = document.querySelector('#tweak .pad-focus'); return { open: window.__dojo.game.tweakOpen, tag: el?.tagName, value: el?.value }; });
+await press(1); // B closes
+const twClosed = await page.evaluate(() => !window.__dojo.game.tweakOpen);
+tw.open && tw.tag === 'INPUT' && twClosed ? ok(`gamepad: Y opens the tweak panel, D-pad edits a value (${tw.value}), B closes`) : fail('gamepad tweak', JSON.stringify({ before, focusTag, ...tw, twClosed }));
+await page.evaluate(() => { navigator.getGamepads = () => []; });
 
 // --- errors & network --------------------------------------------------------
 external.length === 0 ? ok('no external requests') : fail('no external requests', external.join(', '));

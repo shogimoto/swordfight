@@ -22,7 +22,7 @@ export function createDevices(canvas) {
   const mouse = { left: false, right: false, dx: 0, dy: 0 };
   let padPrev = [];
   let padCrouch = false;
-  const meta = { restart: false, pause: false, usingPad: false };
+  const meta = { restart: false, pause: false, usingPad: false, menuCapture: false, dead: false };
 
   function actionForKey(code) {
     for (const [a, list] of Object.entries(KEYMAP)) if (list.includes(code)) return a;
@@ -86,7 +86,8 @@ export function createDevices(canvas) {
       for (const k in latch) latch[k] = false;
 
       const pad = readPad();
-      if (pad) {
+      if (pad && meta.menuCapture) padPrev = pad.buttons.map((x) => x.pressed); // a menu has the pad
+      else if (pad) {
         const b = pad.buttons.map((x, i) => (i === TRIGGER.deflect || i === TRIGGER.attack ? btn(pad, i) : x.pressed));
         const edge = (i) => b[i] && !padPrev[i];
         const [lx, ly] = stick(pad.axes[0] || 0, pad.axes[1] || 0);
@@ -96,7 +97,8 @@ export function createDevices(canvas) {
         if (b[PAD.deflect] || b[TRIGGER.deflect]) deflect = true;
         if (edge(PAD.crouch)) padCrouch = !padCrouch;
         if (edge(PAD.restart)) meta.restart = true;
-        if (edge(PAD.pause)) meta.pause = true;
+        if (meta.dead && edge(PAD.jump)) meta.restart = true; // A / Cross retries after death
+        // Start (pause / resume) is handled by ui/padMenu.js, which also runs while paused
         padPrev = b;
       }
       inp.moveX = Math.max(-1, Math.min(1, mx));
@@ -105,12 +107,14 @@ export function createDevices(canvas) {
       inp.held.crouch = crouch || padCrouch;
       return inp;
     },
+    // Forget pad buttons already held (e.g. the A that picked a menu item) so they don't fire in-game.
+    syncPad() { const pad = readPad(); padPrev = pad ? pad.buttons.map((x) => x.pressed) : []; },
     // Called once per render frame for camera look.
     look(dt) {
       let yaw = -mouse.dx * config.input.mouseSensitivity;
       let pitch = mouse.dy * config.input.mouseSensitivity;
       mouse.dx = mouse.dy = 0;
-      const pad = readPad();
+      const pad = meta.menuCapture ? null : readPad();
       if (pad) {
         const I = config.input;
         const [rx, ry] = stick(pad.axes[2] || 0, pad.axes[3] || 0, I.padLookCurve);
