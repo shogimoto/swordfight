@@ -15,6 +15,11 @@ const EXACT = {
   'progress.restRadius': 'How close to a shrine you must stand to rest (F / Y).',
   'progress.restSafeRange': 'You cannot rest while an alerted enemy is this close (metres).',
   'boss.neverBlocks': '1 = this enemy cannot guard (the dog): every hit and star that reaches it lands.',
+  'boss.noFlinch': '1 = your hits never make this enemy flinch (the Oni): only a posture break, a mikiri counter or a jump kick stops it.',
+  'progress.fallDeathY': 'Mountain path: how far below the path your feet may fall into the abyss before you die (metres, negative).',
+  'boss.bow.mobile': '1 = between throws it closes in and fights with the blade (the shinobi); 0 = it holds its post and only shoots (the archer).',
+  'boss.bow.star': '1 = it throws shuriken instead of arrows (looks only).',
+  'boss.bow.cooldown': 'Mobile throwers: frames after a throw before it may throw again.',
   'boss.barkRadius': 'The dog barks as soon as it is alerted: every enemy within this many metres is alerted too (a guard only shouts to stealth.shoutRadius).',
   'shuriken.ammo': 'How many shuriken you carry. Stuck ones can be picked up again; the shrine refills you to this.',
   'shuriken.startup': 'Frames from pressing throw until the star leaves your hand.',
@@ -248,6 +253,15 @@ const PATTERNS = {
   '*.moves.*.hold.0': 'Delayed attack: frame where he freezes with the blade raised.',
   '*.moves.*.hold.1': 'Delayed attack: frame where he resumes the swing. Longer hold = nastier delay.',
   '*.moves.*.throwFrames': 'Grab: how long you are held and thrown (you cannot act).',
+  '*.moves.*.feint': '1 = a feint: the wind-up breaks off before it lands and the next move of the string follows at once.',
+  '*.moves.*.hop': 'Leaping attack: how high (m) the leap carries it during the wind-up.',
+  '*.moves.*.wave.speed': 'Shockwave: how fast the ring spreads along the ground (m/s).',
+  '*.moves.*.wave.maxRadius': 'Shockwave: how far the ring travels before it fades (m).',
+  '*.moves.*.wave.width': 'Shockwave: thickness of the ring (m). Wider = harder to time the jump.',
+  '*.moves.*.wave.clearHeight': 'Shockwave: how high your feet must be as it passes to jump over it.',
+  '*.moves.*.wave.damage': 'Shockwave: health damage when it catches you on the ground (guard does not help).',
+  '*.moves.*.wave.postureDmg': 'Shockwave: posture damage when it catches you.',
+  '*.moves.*.wave.offset': 'Shockwave: how far in front of him (m) the ring starts, where the club hits the ground.',
   '*.moves.*.clearHeight': 'How high your feet must be to jump over the sweep.',
   '*.strings.*.weight': 'How often he picks this string, relative to the others (0 = never).',
   '*.strings.*.range.0': 'Closest distance at which he will use this string.',
@@ -265,7 +279,7 @@ export function describeConfig(path, config) {
   let key = path.join('.');
   if (key.startsWith('trainee.')) key = 'boss.' + key.slice(8); // same meaning
   if (key.startsWith('boss2.')) key = 'boss.' + key.slice(6); // phase 2
-  for (const k of ['guard.', 'brute.', 'spear.', 'archer.', 'shield.', 'dog.']) if (key.startsWith(k)) key = 'boss.' + key.slice(k.length);
+  for (const k of ['guard.', 'brute.', 'spear.', 'archer.', 'shield.', 'dog.', 'bandit.', 'shinobi.', 'leader.', 'oni2.', 'oni.']) if (key.startsWith(k)) key = 'boss.' + key.slice(k.length);
   let tip = EXACT[key];
   if (!tip) for (const [pat, t] of Object.entries(PATTERNS)) if (match(pat, key.split('.'))) { tip = t; break; }
   // nicer labels for mix-up weights: "branch → slashC"

@@ -9,13 +9,14 @@ import { createInputBuffer, recordPresses } from './inputBuffer.js';
 import { createPlayer, updatePlayer, setState } from '../combat/player.js';
 import { createBoss, updateEnemy, startString } from '../ai/boss.js';
 import { resolveBossAttack, resolvePlayerAttack, performDeathblow, performJumpKick, performStealthKill } from '../combat/hits.js';
-import { collideWorld, separate } from '../world/collision.js';
-import { buildWorld, groundAt, LEVEL, BERG, pathX, areaOf } from '../world/level.js';
+import { collideWorld, collidePits, separate } from '../world/collision.js';
+import { buildWorld, worldGround, LEVEL, pathX, areaOf } from '../world/level.js';
 import { difficultyMods } from '../combat/difficulty.js';
 import { updatePerception, alert } from '../stealth/perception.js';
 import { dist2D } from './math.js';
 import { updateArrows } from '../combat/arrows.js';
 import { updateShuriken } from '../combat/shuriken.js';
+import { updateWaves } from '../combat/shockwave.js';
 
 // progress (campaign only): { defeated: [enemy keys], arts: { whirl, cleave }, trialDone } from the save.
 // Without it (practice duels, tests) every combat art is available and nothing has been beaten.
@@ -36,6 +37,7 @@ export function createSim({ seed = 1234, bossAI = true, player = [0, -4], boss =
     enemies: [],
     arrows: [], // in flight or stuck (src/combat/arrows.js)
     nextArrowId: 0,
+    waves: [], // the Oni's ground-slam shockwaves (src/combat/shockwave.js)
     shuriken: [], // your thrown stars, in flight or stuck (src/combat/shuriken.js)
     checkpoint: spawnAt,
     progress,
@@ -47,32 +49,30 @@ export function createSim({ seed = 1234, bossAI = true, player = [0, -4], boss =
   };
   Object.defineProperty(sim, 'wallBroken', { get: () => world.wallBroken, set: (v) => { world.wallBroken = v; }, enumerable: false });
 
-  if (mode === 'level') {
+  const A = areaOf(mode);
+  if (A) {
     const beaten = new Set((progress && progress.defeated) || []);
-    LEVEL.enemies.forEach((d, i) => {
+    const prefix = mode === 'level' ? 'dojo:' : 'berg:';
+    A.enemies.forEach((d, i) => {
       const e = createBoss(d.x, d.z, d.kind, difficulty, {
         id: i, yaw: d.yaw, patrol: d.patrol, dormant: d.dormant, y: d.y,
         perceptive: !d.dormant, awareness: 'unaware',
       });
-      e.key = 'dojo:' + i; // stable id in the save
+      e.key = prefix + i; // stable id in the save
       e.rank = d.rank || null;
       if (beaten.has(e.key)) {
-        if (d.rank === 'boss') { e.state = 'yielded'; e.perceptive = false; } // the master kneels where the trial ended
-        else { e.state = 'dead'; e.t = 1e6; } // beaten mini-bosses stay gone
+        if (d.rank === 'boss' && mode === 'level') { e.state = 'yielded'; e.perceptive = false; } // the master kneels where the trial ended
+        else { e.state = 'dead'; e.t = 1e6; } // beaten bosses and mini-bosses stay gone
       }
       sim.enemies.push(e);
     });
-    sim.boss = sim.enemies.find((e) => e.kind === 'boss');
-    if (sim.boss && sim.boss.state === 'yielded') { world.wallBroken = true; sim.trialDone = true; }
-    const sh = LEVEL.shrines.find((s) => s.id === spawnAt);
+    sim.boss = sim.enemies.find((e) => e.rank === 'boss') || null;
+    if (mode === 'level' && sim.boss && sim.boss.state === 'yielded') { world.wallBroken = true; sim.trialDone = true; }
+    const sh = A.shrines.find((s) => s.id === spawnAt);
     if (sh) sim.player = createPlayer(sh.x, sh.z - 1.2);
-    else sim.player = createPlayer(pathX(LEVEL.spawn.z), LEVEL.spawn.z);
+    else if (mode === 'level') sim.player = createPlayer(pathX(LEVEL.spawn.z), LEVEL.spawn.z);
+    else sim.player = createPlayer(A.spawn.x, A.spawn.z);
     sim.player.yaw = sh ? Math.PI : 0;
-  } else if (mode === 'berg') {
-    const sh = BERG.shrines.find((s) => s.id === spawnAt);
-    sim.player = sh ? createPlayer(sh.x, sh.z - 1.2) : createPlayer(BERG.spawn.x, BERG.spawn.z);
-    sim.player.yaw = sh ? Math.PI : 0;
-    sim.boss = null;
   } else {
     sim.boss = createBoss(boss[0], boss[1], opponent, difficulty, { id: 0 });
     sim.enemies.push(sim.boss);
@@ -89,9 +89,10 @@ export function createSim({ seed = 1234, bossAI = true, player = [0, -4], boss =
   return sim;
 }
 
+// Ground under a body. Enemies never walk over the mountain's abyss (it is a wall to them).
 function ground(sim, body) {
-  if (sim.mode !== 'level') return 0;
-  return groundAt(body.pos.x, body.pos.z, body.pos.y, sim.world.plats);
+  if (sim.mode === 'berg' && body.kind !== 'player') return 0;
+  return worldGround(sim.world, body.pos.x, body.pos.z, body.pos.y);
 }
 
 const AIRBORNE = new Set(['air', 'kick']);
@@ -118,6 +119,7 @@ export function stepSim(sim, input) {
   for (const e of sim.enemies) if (e.state !== 'dead') resolveBossAttack(sim, e);
   resolvePlayerAttack(sim);
   updateArrows(sim);
+  updateWaves(sim);
   updateShuriken(sim);
 
   // bodies
@@ -128,10 +130,10 @@ export function stepSim(sim, input) {
     for (const o of sim.enemies) if (o !== e && o.id > e.id && o.state !== 'dead') separate(e, e.cfg.radius, o, o.cfg.radius, 0.5);
   }
   collideWorld(p, config.player.radius, sim.world);
-  for (const e of sim.enemies) if (e.state !== 'dead') { collideWorld(e, e.cfg.radius, sim.world); e.pos.y = ground(sim, e); }
+  for (const e of sim.enemies) if (e.state !== 'dead') { collideWorld(e, e.cfg.radius, sim.world); collidePits(e, e.cfg.radius, sim.world); e.pos.y = ground(sim, e); }
   settlePlayer(sim, p);
   regenPlayer(sim, p);
-  if (sim.mode === 'level') levelTriggers(sim);
+  if (sim.mode === 'level' || sim.mode === 'berg') bossRoomTrigger(sim);
   areaTriggers(sim, input);
   return drain(sim);
 }
@@ -150,8 +152,16 @@ function regenPlayer(sim, p) {
 }
 
 function settlePlayer(sim, p) {
-  if (sim.mode !== 'level') return;
-  if (AIRBORNE.has(p.state)) { p.groundY = ground(sim, p); return; }
+  if (sim.mode !== 'level' && sim.mode !== 'berg') return;
+  if (AIRBORNE.has(p.state)) {
+    p.groundY = ground(sim, p);
+    // fell into the abyss
+    if (p.pos.y < config.progress.fallDeathY && p.state !== 'dead') {
+      setState(p, 'dead'); p.lockOn = false; p.stats.vitality = 0;
+      sim.events.push({ type: 'playerDied', fell: true });
+    }
+    return;
+  }
   const g = ground(sim, p);
   p.groundY = g;
   if (g < p.pos.y - 0.35 && p.state !== 'stealthKill' && p.state !== 'dead') {
@@ -184,11 +194,12 @@ function areaTriggers(sim, input) {
   }
 }
 
-function levelTriggers(sim) {
+function bossRoomTrigger(sim) {
   const p = sim.player;
-  // entering the dojo seals the door and wakes the boss
-  const R = config.arena.room, b = sim.boss;
-  if (!sim.world.doorSealed && b && b.state === 'dormant' && p.pos.x > R[0] && p.pos.x < R[2] && p.pos.z > R[1] + 1.2 && p.pos.z < R[3]) {
+  // entering the boss's room (the dojo, the temple courtyard) seals the door and wakes the boss
+  const b = sim.boss;
+  const R = sim.mode === 'level' ? [config.arena.room[0], config.arena.room[1] + 1.2, config.arena.room[2], config.arena.room[3]] : areaOf(sim.mode).bossRoom;
+  if (!sim.world.doorSealed && b && b.state === 'dormant' && p.pos.x > R[0] && p.pos.x < R[2] && p.pos.z > R[1] && p.pos.z < R[3]) {
     sim.world.doorSealed = true;
     b.perceptive = false;
     alert(sim, b, false);
@@ -215,6 +226,7 @@ export function hashSim(sim) {
   let str = '';
   for (const a of sim.arrows) nums.push(a.x, a.y, a.z, a.t);
   for (const s of sim.shuriken) nums.push(s.x, s.y, s.z, s.t);
+  for (const w of sim.waves) nums.push(w.x, w.z, w.r, w.hit ? 1 : 0);
   nums.push(p.ammo, p.throwT, p.flasks);
   for (const b of sim.enemies) {
     nums.push(b.pos.x, b.pos.z, b.yaw, b.t, b.stats.vitality, b.stats.posture, b.deathblows, b.turtle, b.meter);

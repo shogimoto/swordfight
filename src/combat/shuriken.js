@@ -9,7 +9,7 @@ import { config } from '../config.js';
 import { DT, DEG, wrapAngle, yawTo, dist2D } from '../core/math.js';
 import { lockedTarget, isAlive } from './targets.js';
 import { blockedAt } from './arrows.js';
-import { groundAt } from '../world/level.js';
+import { worldGround } from '../world/level.js';
 import { shurikenHitsEnemy } from './hits.js';
 
 const HAND = 1.35; // release height above your feet
@@ -27,7 +27,7 @@ export function shurikenTarget(sim, viewYaw) {
     if (d > S.aimRange) continue;
     const ang = Math.min(Math.abs(wrapAngle(yawTo(p.pos.x, p.pos.z, e.pos.x, e.pos.z) - viewYaw)), Math.abs(wrapAngle(yawTo(p.pos.x, p.pos.z, e.pos.x, e.pos.z) - p.yaw)));
     if (ang > (S.aimCone * DEG) / 2) continue;
-    if (sim.mode === 'level' && !lineFree(sim, p.pos, e.pos)) continue;
+    if ((sim.mode === 'level' || sim.mode === 'berg') && !lineFree(sim, p.pos, e.pos)) continue;
     const score = d + ang * 8;
     if (score < bs) { bs = score; best = e; }
   }
@@ -70,8 +70,8 @@ export function updateShuriken(sim) {
     const sub = 3;
     for (let i = 0; i < sub && !s.done; i++) {
       s.x += (s.vx * DT) / sub; s.y += (s.vy * DT) / sub; s.z += (s.vz * DT) / sub;
-      if (sim.mode === 'level' && Math.hypot(s.x - s.ox, s.z - s.oz) > 0.5 && blockedAt(sim.world, s.x, s.z)) { stick(sim, s, 'wall'); break; }
-      const g = sim.mode === 'level' ? groundAt(s.x, s.z, s.y + 0.2, sim.world.plats) : 0;
+      if ((sim.mode === 'level' || sim.mode === 'berg') && Math.hypot(s.x - s.ox, s.z - s.oz) > 0.5 && blockedAt(sim.world, s.x, s.z)) { stick(sim, s, 'wall'); break; }
+      const g = worldGround(sim.world, s.x, s.z, s.y + 0.2);
       if (s.y < g + 0.02) { s.y = g + 0.02; stick(sim, s, 'ground'); break; }
       for (const e of sim.enemies) {
         if (e.state === 'dead') continue;

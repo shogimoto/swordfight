@@ -508,7 +508,7 @@ export function scenarios(api) {
     const loaded = createSim({ mode: 'level', progress: { defeated: ['dojo:4'] } });
     assert(loaded.boss.state === 'yielded' && loaded.trialDone && loaded.world.wallBroken, 'after loading: the master kneels and the garden is open');
     const berg = createSim({ mode: 'berg' });
-    assert(!berg.enemies.length && berg.player.pos.z > 0, 'the mountain path loads');
+    assert(berg.enemies.length === 8 && berg.boss && berg.boss.kind === 'oni' && berg.player.pos.z > 0, 'the mountain path loads');
     const ev3 = run(berg, 120, () => makeInput({ moveY: -1, camYaw: 0 }));
     assert(has(ev3, 'areaExit') && ev3.find((e) => e.type === 'areaExit').to === 'dojo', 'back to the dojo: ' + [...new Set(ev3.map((e) => e.type))]);
   });
@@ -949,6 +949,136 @@ export function scenarios(api) {
       }
       return api.hashSim(sim);
     }
+    assert(replay() === replay(), 'replays diverged');
+  });
+
+
+  // ---------------- Milestone 6: the mountain path ----------------
+  // A mountain sim with one enemy of `kind` alerted at (ex, ez) facing you; everyone else gone.
+  function bergDuel(kind, px, pz, ex, ez, opts = {}) {
+    const sim = createSim({ mode: 'berg', seed: 5, bossAI: false, ...opts });
+    const e = sim.enemies.find((q) => q.kind === kind);
+    for (const q of sim.enemies) if (q !== e) { q.state = 'dead'; q.t = 1e6; q.perceptive = false; }
+    place(e, ex, ez); e.yaw = Math.PI; e.state = 'idle'; e.awareness = 'alerted'; e.meter = 1; e.perceptive = false;
+    place(sim.player, px, pz); sim.player.yaw = 0;
+    return { sim, e };
+  }
+  const forceOn = (sim, e, str, branch = 'stop') => { const b = sim.boss; sim.boss = e; forceBossString(sim, str, branch); sim.boss = b; };
+
+  test('mountain: walk off the ledge into the abyss and you die; the bridge holds; enemies never step off', () => {
+    let sim = createSim({ mode: 'berg', bossAI: false });
+    for (const q of sim.enemies) { q.state = 'dead'; q.perceptive = false; }
+    place(sim.player, 2.5, 39);
+    const ev = run(sim, 150, () => makeInput({ moveY: 1, camYaw: 0 }));
+    assert(has(ev, 'playerDied') && ev.find((e) => e.type === 'playerDied').fell && sim.player.state === 'dead', 'fell into the chasm: ' + [...new Set(ev.map((e) => e.type))]);
+    sim = createSim({ mode: 'berg', bossAI: false });
+    for (const q of sim.enemies) { q.state = 'dead'; q.perceptive = false; }
+    place(sim.player, 0, 39);
+    const ev2 = run(sim, 240, () => makeInput({ moveY: 1, camYaw: 0 }));
+    assert(!has(ev2, 'playerDied') && sim.player.pos.z > 56 && sim.player.pos.y === 0, 'crossed the bridge: z=' + sim.player.pos.z.toFixed(1));
+    const { sim: s3, e } = bergDuel('bandit', 0, 44, 0.6, 48);
+    for (let i = 0; i < 60; i++) { e.pos.x += 0.08; step(s3, idle()); }
+    assert(e.pos.x <= 1.1 - e.cfg.radius + 1e-6 && e.state !== 'dead', 'the bandit stays on the bridge: x=' + e.pos.x.toFixed(2));
+  });
+
+  test('shinobi: a feint breaks off before it lands, the quick cut follows; deflect the real one', () => {
+    const { sim, e } = bergDuel('shinobi', 0, 66, 0, 68.2);
+    forceOn(sim, e, 'feint');
+    const F = e.cfg.moves.feint, Q = e.cfg.moves.quick;
+    const ev = run(sim, F.startup + Q.startup + 2);
+    assert(has(ev, 'feint'), 'feint event');
+    const hit = ev.find((x) => x.type === 'playerHit');
+    assert(hit && hit.frame >= F.startup + Q.startup, 'the hit comes from the follow-up, not the wind-up: ' + (hit && hit.frame));
+    // deflecting at the feint's would-be hit is too early for the real cut
+    const { sim: s2, e: e2 } = bergDuel('shinobi', 0, 66, 0, 68.2);
+    forceOn(s2, e2, 'feint');
+    const H = F.startup + Q.startup;
+    const ev2 = run(s2, H + 2, (i) => (i === H - 3 ? press('deflect') : i > H - 3 ? holdDeflect() : idle()));
+    assert(has(ev2, 'perfectDeflect') && !has(ev2, 'playerHit'), 'deflect the follow-up: ' + ev2.map((x) => x.type));
+  });
+
+  test('shinobi: throws a star from range (deflectable), then closes in; its leap carries it up', () => {
+    const { sim, e } = bergDuel('shinobi', 0, 62, 0, 72, { bossAI: true });
+    let ev = [], fired = null;
+    for (let i = 0; i < 200 && !fired; i++) { const out = step(sim, idle()); ev.push(...out); fired = out.find((x) => x.type === 'arrowFire'); }
+    assert(fired && sim.arrows.some((a) => a.star), 'a star is thrown');
+    const z0 = e.pos.z;
+    run(sim, 60);
+    assert(e.pos.z < z0 - 1, 'it closes in after the throw: ' + z0.toFixed(1) + ' -> ' + e.pos.z.toFixed(1));
+    const { sim: s2, e: e2 } = bergDuel('shinobi', 0, 66, 0, 71);
+    forceOn(s2, e2, 'leap');
+    let top = 0;
+    for (let i = 0; i < 30; i++) { step(s2, idle()); top = Math.max(top, e2.air || 0); }
+    assert(top > e2.cfg.moves.leapCut.hop * 0.9, 'leap height ' + top.toFixed(2));
+  });
+
+  test('Gonzō: a mini-boss with a naginata; two deathblows, points like Shirane Aoi', () => {
+    const { sim, e } = bergDuel('leader', 0, 120, 0, 121.6);
+    assert(e.rank === 'miniboss' && e.cfg.deathblowsToKill === 2, 'rank');
+    let ev = [];
+    for (let k = 0; k < 2; k++) {
+      e.state = 'broken'; e.t = 0;
+      ev.push(...run(sim, 160, (i) => (i === 0 ? press('attack') : idle())));
+    }
+    const k = ev.find((x) => x.type === 'enemyKilled');
+    assert(k && k.key === 'berg:5' && k.rank === 'miniboss' && !has(ev, 'bossDefeated'), 'killed: ' + [...new Set(ev.map((x) => x.type))]);
+  });
+
+  test('Oni: hits never make it flinch; every blow can be deflected but costs much posture', () => {
+    const { sim, e } = bergDuel('oni', 0, 170, 0, 172.6);
+    e.state = 'attack'; e.moveName = null; e.state = 'idle';
+    run(sim, 2, (i) => (i === 0 ? press('attack') : idle()));
+    run(sim, 20);
+    assert(e.state === 'idle' || e.state === 'strafe' || e.state === 'approach', 'no flinch: ' + e.state);
+    assert(e.stats.vitality < e.cfg.maxVitality, 'the hit landed (it never guards)');
+    const { sim: s2, e: e2 } = bergDuel('oni', 0, 170, 0, 172.6);
+    forceOn(s2, e2, 'smash');
+    const ev = run(s2, 60, (i) => (i === 0 ? press('deflect') : holdDeflect()));
+    assert(has(ev, 'block'), 'a late guard blocks: ' + [...new Set(ev.map((x) => x.type))]);
+    assert(s2.player.stats.posture >= e2.cfg.moves.smash.postureDmg * config.combat.blockSelfPosture - 1, 'a block costs lots of posture: ' + s2.player.stats.posture.toFixed(1));
+  });
+
+  test('Oni phase 2: the ground slam sends a shockwave; on the ground it hits, a jump clears it', () => {
+    const { sim, e } = bergDuel('oni', 0, 166, 0, 172);
+    e.cfgName = 'oni2'; e.phase = 2;
+    forceOn(sim, e, 'slam');
+    const ev = run(sim, 120, (i) => (i === 0 ? press('deflect') : holdDeflect()));
+    assert(has(ev, 'slam') && ev.some((x) => x.type === 'playerHit' && x.perilous === 'wave'), 'guard does not stop the wave: ' + [...new Set(ev.map((x) => x.type))]);
+    // jump as the ring arrives
+    const { sim: s2, e: e2 } = bergDuel('oni', 0, 166, 0, 172);
+    e2.cfgName = 'oni2'; e2.phase = 2;
+    forceOn(s2, e2, 'slam');
+    const W = e2.cfg.moves.slam.wave, d = 6 - W.offset;
+    const arrive = e2.cfg.moves.slam.startup + Math.round((d / W.speed) * 60);
+    const ev2 = run(s2, 140, (i) => (i === arrive - 10 ? press('jump') : idle()));
+    assert(has(ev2, 'waveCleared') && !has(ev2, 'playerHit'), 'jumped the wave: ' + [...new Set(ev2.map((x) => x.type))]);
+  });
+
+  test('Oni: entering the courtyard closes the gate and wakes it; beaten, it stays gone', () => {
+    const sim = createSim({ mode: 'berg', bossAI: false });
+    for (const q of sim.enemies) if (q.kind !== 'oni') { q.state = 'dead'; q.perceptive = false; }
+    place(sim.player, 0, 158);
+    const ev = run(sim, 90, () => makeInput({ moveY: 1, camYaw: 0 }));
+    assert(has(ev, 'bossStart') && sim.world.doorSealed && sim.boss.awareness === 'alerted', 'boss start');
+    const O = sim.boss;
+    O.deathblows = O.cfg.deathblowsToKill - 1; O.state = 'broken'; O.t = 0;
+    place(sim.player, O.pos.x, O.pos.z - 2.2); sim.player.yaw = 0;
+    const ev2 = run(sim, 200, (i) => (i === 0 ? press('attack') : idle()));
+    const k = ev2.find((x) => x.type === 'enemyKilled');
+    assert(k && k.rank === 'boss' && k.key === 'berg:7' && O.state === 'dead' && !has(ev2, 'trialPassed'), 'oni killed: ' + [...new Set(ev2.map((x) => x.type))]);
+    const again = createSim({ mode: 'berg', progress: { defeated: ['berg:7', 'berg:5'] } });
+    assert(again.boss.state === 'dead' && again.enemies[5].state === 'dead', 'beaten stay gone');
+    const sh = createSim({ mode: 'berg', spawnAt: 'tempel' });
+    assert(Math.hypot(sh.player.pos.x - 2.2, sh.player.pos.z - 151.8) < 0.1, 'respawn at the temple shrine');
+  });
+
+  test('mountain: replays stay deterministic with shinobi stars and shockwaves', () => {
+    const replay = () => {
+      const { sim, e } = bergDuel('oni', 0, 166, 0, 172, { bossAI: true });
+      e.cfgName = 'oni2'; e.phase = 2;
+      for (let i = 0; i < 600; i++) stepSim(sim, makeInput({ moveX: Math.sin(i / 40), pressed: { jump: i % 97 === 0, deflect: i % 31 === 0 } }));
+      return api.hashSim(sim);
+    };
     assert(replay() === replay(), 'replays diverged');
   });
 

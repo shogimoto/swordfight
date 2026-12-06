@@ -141,6 +141,7 @@ export const config = {
     cleaveCost: 2,
     restRadius: 2.4,   // how close to a shrine you must be to rest (F / Y)
     restSafeRange: 14, // you can't rest while an alerted enemy is this close
+    fallDeathY: -5,    // falling into the abyss on the mountain path: dead once your feet are this far below the path
   },
 
   // Shuriken: throw with E / X (Square). Limited stars; pick stuck ones up again, the shrine refills them.
@@ -589,6 +590,176 @@ const dogStrings = {
   counter: { moves: ['snap'], range: [0, 99], weight: 0 },
 };
 config.dog = { ...deepMerge(JSON.parse(JSON.stringify(config.guard)), dogOverrides), moves: dogOverrides.moves, strings: dogStrings };
+
+// ----------------------------------------------------------------------------
+//  Milestone 6: the mountain path.
+// ----------------------------------------------------------------------------
+// Mountain bandit: a plain swordsman in a straw hat, a bit rougher than the dojo guards.
+const banditOverrides = {
+  name: 'Bergräuber',
+  maxVitality: 70,
+  maxPosture: 60,
+  ai: { attackChance: 0.34, afterStringRest: [26, 60], afterHitRetaliate: 0.35 },
+  moves: {
+    slashA: { startup: 22, damage: 12, postureDmg: 16, deflectPosture: 16 },
+    slashB: { startup: 18, damage: 12, postureDmg: 16, deflectPosture: 16 },
+    overhead: { startup: 32, damage: 18, postureDmg: 26, deflectPosture: 20 },
+    sweep: { startup: 34, damage: 18 },
+  },
+};
+const banditStrings = {
+  single: { moves: ['slashA'], range: [0, 3.2], weight: 2 },
+  double: { moves: ['slashA', 'slashB'], branch: [['overhead', 1], ['stop', 2]], range: [0, 3.4], weight: 2 },
+  sweep: { moves: ['sweep'], range: [0, 3.2], weight: 0.6, perilous: true },
+  counter: { moves: ['quick'], range: [0, 99], weight: 0 },
+};
+config.bandit = { ...deepMerge(JSON.parse(JSON.stringify(config.guard)), banditOverrides), strings: banditStrings };
+
+// Shinobi: fast and light, never stands still. Throws stars from range (deflect them), leaps in with
+// a cut from above, and feints: the wind-up breaks off and a quick cut follows. Deflect the real one.
+const shinobiOverrides = {
+  name: 'Shinobi',
+  radius: 0.4,
+  maxVitality: 55,
+  maxPosture: 50,
+  walkSpeed: 2.8,
+  runSpeed: 6.4,
+  strafeSpeed: 3.0,
+  turnRate: 420,
+  postureRegen: { delay: 40, perSecond: 12 },
+  deflectAfterBlocks: 2,
+  hitstun: 18,
+  sightRange: 18,
+  ai: { closeRange: 2.4, midRange: 7.0, attackChance: 0.45, strafeFrames: [16, 36], afterStringRest: [16, 40], afterHitRetaliate: 0.5, backOff: 1.3 },
+  moves: {
+    slashA: { startup: 16, active: 4, recovery: 20, link: 5, range: 2.5, arc: 110, damage: 10, postureDmg: 14, deflectPosture: 14, lunge: 2.6, track: 300 },
+    slashB: { startup: 12, active: 4, recovery: 22, link: 5, range: 2.5, arc: 110, damage: 10, postureDmg: 14, deflectPosture: 14, lunge: 2.6, track: 280 },
+    quick: { startup: 10, active: 4, recovery: 24, link: 5, range: 2.6, arc: 120, damage: 10, postureDmg: 14, deflectPosture: 16, lunge: 3.0, track: 320 },
+    // feint: a wind-up that never lands; the next move of the string follows at once
+    feint: { startup: 18, active: 0, recovery: 0, link: 0, range: 2.6, arc: 0, damage: 0, postureDmg: 0, deflectPosture: 0, lunge: 1.5, track: 300, feint: 1 },
+    // leaping cut: hop = how high the leap carries it (metres)
+    leapCut: { startup: 26, active: 5, recovery: 30, link: 6, range: 2.6, arc: 90, damage: 14, postureDmg: 20, deflectPosture: 20, lunge: 8.5, track: 260, hop: 1.6 },
+    thrust: { startup: 30, active: 6, recovery: 38, link: 8, range: 3.4, arc: 45, damage: 20, postureDmg: 24, deflectPosture: 18, lunge: 7.5, track: 200, perilous: 'thrust' },
+  },
+  bow: {
+    mobile: 1, // 1 = moves in to fight between throws (the archer stays put)
+    star: 1, // 1 = throws shuriken instead of shooting arrows (looks only)
+    cooldown: 150, // frames after a throw before it throws again
+    minRange: 4.0,
+    range: 14,
+    drawFrames: 26,
+    trackDegPerSec: 260,
+    releaseLock: 6,
+    reloadFrames: 18,
+    firstShotDelay: 30,
+    arrowSpeed: 24,
+    arrowLife: 60,
+    damage: 7,
+    postureDmg: 10,
+    deflectSelfPosture: 0.1,
+    hitRadius: 0.4,
+  },
+};
+const shinobiStrings = {
+  cuts: { moves: ['slashA', 'slashB'], branch: [['quick', 1], ['stop', 1.5]], range: [0, 3.2], weight: 2 },
+  feint: { moves: ['feint', 'quick'], branch: [['slashB', 1], ['stop', 1.5]], range: [0, 3.2], weight: 1.6 },
+  leap: { moves: ['leapCut'], branch: [['slashB', 1], ['stop', 1]], range: [3.0, 7.5], weight: 2 },
+  thrust: { moves: ['thrust'], range: [2.4, 6.0], weight: 0.8, perilous: true },
+  counter: { moves: ['quick'], range: [0, 99], weight: 0 },
+};
+config.shinobi = { ...deepMerge(JSON.parse(JSON.stringify(config.guard)), shinobiOverrides), moves: shinobiOverrides.moves, strings: shinobiStrings };
+
+// Gonzō, leader of the mountain bandits (mini-boss): a naginata. Wide swings that keep you out, low
+// reaping sweeps (jump), a long thrust (step in: mikiri). Slower and heavier than Shirane Aoi.
+const leaderOverrides = {
+  name: 'Gonzō · Anführer der Bergräuber',
+  radius: 0.55,
+  maxVitality: 200,
+  maxPosture: 130,
+  walkSpeed: 2.1,
+  runSpeed: 4.6,
+  strafeSpeed: 1.6,
+  turnRate: 260,
+  postureRegen: { delay: 55, perSecond: 9 },
+  deflectAfterBlocks: 4,
+  deathblowsToKill: 2,
+  staggerFrames: 50,
+  ai: { closeRange: 3.2, midRange: 7.0, attackChance: 0.4, strafeFrames: [30, 70], afterStringRest: [20, 46], afterHitRetaliate: 0.45, backOff: 1.0 },
+  moves: {
+    jab:    { startup: 18, active: 4, recovery: 22, link: 6, range: 3.8, arc: 36,  damage: 14, postureDmg: 18, deflectPosture: 14, lunge: 1.6, track: 240 },
+    jab2:   { startup: 14, active: 4, recovery: 24, link: 6, range: 3.8, arc: 36,  damage: 14, postureDmg: 18, deflectPosture: 14, lunge: 2.0, track: 220 },
+    swing:  { startup: 24, active: 7, recovery: 30, link: 8, range: 3.9, arc: 200, damage: 20, postureDmg: 28, deflectPosture: 20, lunge: 1.2, track: 180 },
+    swing2: { startup: 16, active: 7, recovery: 34, link: 8, range: 3.9, arc: 200, damage: 20, postureDmg: 28, deflectPosture: 20, lunge: 1.4, track: 170 },
+    slam:   { startup: 34, active: 6, recovery: 36, link: 8, range: 4.1, arc: 50,  damage: 26, postureDmg: 38, deflectPosture: 26, lunge: 2.2, track: 140 },
+    thrust: { startup: 34, active: 7, recovery: 44, link: 10, range: 4.4, arc: 40, damage: 30, postureDmg: 32, deflectPosture: 18, lunge: 7.0, track: 150, perilous: 'thrust' },
+    sweep:  { startup: 30, active: 8, recovery: 42, link: 10, range: 4.2, arc: 280, damage: 28, postureDmg: 0, deflectPosture: 0, lunge: 1.0, track: 110, perilous: 'sweep', clearHeight: 0.45 },
+  },
+};
+const leaderStrings = {
+  mow:     { moves: ['swing', 'swing2'], branch: [['sweep', 1.3], ['slam', 1], ['stop', 1.2]], range: [0, 4.2], weight: 3 },
+  pokes:   { moves: ['jab', 'jab2'], branch: [['thrust', 1.2], ['swing', 1], ['stop', 1]], range: [1.5, 4.4], weight: 2 },
+  slam:    { moves: ['slam'], branch: [['swing2', 1], ['stop', 1.5]], range: [1.5, 4.4], weight: 1.5 },
+  thrust:  { moves: ['thrust'], range: [3.0, 8.0], weight: 1.2, perilous: true },
+  sweep:   { moves: ['sweep'], range: [0, 4.2], weight: 1, perilous: true },
+  counter: { moves: ['jab2', 'swing2'], range: [0, 99], weight: 0 },
+};
+config.leader = { ...deepMerge(JSON.parse(JSON.stringify(config.spear)), leaderOverrides), moves: leaderOverrides.moves, strings: leaderStrings };
+
+// The Oni with the kanabō (boss of the mountain). Huge and slow; it never guards and your hits do not
+// stagger it, but every blow it swings can be deflected: each one costs you a lot of posture, so
+// deflect cleanly instead of blocking. Phase 2 (oni2) adds ground slams whose shockwave you jump.
+const oniOverrides = {
+  name: 'Oni vom Bergtempel',
+  radius: 0.95,
+  maxVitality: 300,
+  maxPosture: 180,
+  walkSpeed: 1.7,
+  runSpeed: 3.8,
+  strafeSpeed: 1.0,
+  turnRate: 150,
+  postureRegen: { delay: 50, perSecond: 12 },
+  deflectAfterBlocks: 99,
+  neverBlocks: 1,
+  noFlinch: 1, // 1 = your hits never make it flinch (only posture breaks, mikiri and kicks stagger it)
+  armorWhileAttacking: true,
+  brokenFrames: 220,
+  staggerFrames: 46,
+  deathblowsToKill: 2,
+  ai: { closeRange: 3.4, midRange: 7.5, attackChance: 0.4, strafeFrames: [30, 70], afterStringRest: [26, 56], afterHitRetaliate: 0.4, backOff: 0.3 },
+  moves: {
+    smash:  { startup: 36, active: 7, recovery: 40, link: 10, range: 4.2, arc: 70,  damage: 30, postureDmg: 55, deflectPosture: 30, lunge: 2.0, track: 140 },
+    swipe:  { startup: 30, active: 7, recovery: 36, link: 10, range: 4.4, arc: 150, damage: 24, postureDmg: 46, deflectPosture: 26, lunge: 1.6, track: 160 },
+    back:   { startup: 20, active: 7, recovery: 38, link: 10, range: 4.4, arc: 150, damage: 24, postureDmg: 46, deflectPosture: 26, lunge: 1.4, track: 150 },
+    ram:    { startup: 34, active: 8, recovery: 46, link: 10, range: 4.6, arc: 50,  damage: 34, postureDmg: 40, deflectPosture: 20, lunge: 8.0, track: 150, perilous: 'thrust' },
+    reap:   { startup: 32, active: 8, recovery: 44, link: 10, range: 4.4, arc: 220, damage: 30, postureDmg: 0,  deflectPosture: 0,  lunge: 1.2, track: 110, perilous: 'sweep', clearHeight: 0.45 },
+  },
+};
+const oniStrings = {
+  smash:   { moves: ['smash'], branch: [['swipe', 1.4], ['reap', 0.8], ['stop', 1.2]], range: [0, 4.6], weight: 3 },
+  swipes:  { moves: ['swipe', 'back'], branch: [['smash', 1], ['stop', 1.5]], range: [0, 4.6], weight: 2.5 },
+  ram:     { moves: ['ram'], range: [3.4, 9.0], weight: 1.4, perilous: true },
+  reap:    { moves: ['reap'], range: [0, 4.4], weight: 1, perilous: true },
+  counter: { moves: ['back'], range: [0, 99], weight: 0 },
+};
+config.oni = { ...deepMerge(JSON.parse(JSON.stringify(config.boss)), oniOverrides), moves: oniOverrides.moves, strings: oniStrings };
+
+// Oni phase 2 (after the first deathblow): angrier, faster, and it slams the ground.
+// slam: no direct hit (range 0); its shockwave (wave) runs along the ground: jump over it.
+function buildOni2(o) {
+  const c = JSON.parse(JSON.stringify(o));
+  c.name = 'Oni vom Bergtempel · rasend';
+  for (const m of Object.values(c.moves)) m.startup = Math.round(m.startup * 0.88);
+  c.walkSpeed = 2.0; c.runSpeed = 4.4;
+  c.ai.attackChance = 0.5;
+  c.ai.afterStringRest = [18, 42];
+  c.moves.slam = { startup: 40, active: 4, recovery: 46, link: 12, range: 0, arc: 0, damage: 0, postureDmg: 0, deflectPosture: 0, lunge: 0.6, track: 160, perilous: 'wave',
+    wave: { speed: 9, maxRadius: 16, width: 0.9, clearHeight: 0.4, damage: 26, postureDmg: 30, offset: 2.2 } };
+  c.moves.stomp = { ...c.moves.slam, startup: 24 };
+  c.strings.slam = { moves: ['slam'], branch: [['stomp', 1.2], ['smash', 0.8], ['stop', 1]], range: [0, 9.0], weight: 2.2, perilous: true };
+  c.strings.smash.branch = [['swipe', 1.2], ['slam', 1], ['reap', 0.8], ['stop', 0.8]];
+  return c;
+}
+config.oni2 = buildOni2(config.oni);
 
 // ----------------------------------------------------------------------------
 //  Stealth (Milestone 3). Enemies fill an awareness meter while they can see you:

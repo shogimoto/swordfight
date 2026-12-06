@@ -38,6 +38,12 @@ export function collideWorld(body, radius, world) {
   }
 }
 
+// The abyss beside the mountain path: walls for enemies (they never walk off), open air for you.
+export function collidePits(body, radius, world) {
+  if (!world.pits || !world.pits.length) return;
+  collideWorld(body, radius, { bounds: world.bounds, boxes: world.pits, circles: [] });
+}
+
 export function separate(a, ra, b, rb, shareA = 0.5) {
   const dx = a.pos.x - b.pos.x, dz = a.pos.z - b.pos.z;
   const d = Math.hypot(dx, dz), min = ra + rb;

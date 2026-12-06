@@ -13,6 +13,7 @@ function blockedAt(world, x, z) {
     if (!activeBox(world, b)) continue;
     if (x > b.x0 - PAD && x < b.x1 + PAD && z > b.z0 - PAD && z < b.z1 + PAD) return true;
   }
+  for (const b of world.pits || []) if (x > b.x0 - PAD && x < b.x1 + PAD && z > b.z0 - PAD && z < b.z1 + PAD) return true;
   for (const c of world.circles) {
     if (c.tag === 'gardenRock' && !world.wallBroken) continue;
     if (Math.hypot(x - c.x, z - c.z) < c.r + PAD) return true;
@@ -104,7 +105,7 @@ export function findPath(n, ax, az, bx, bz) {
 // Where should e head next to reach (x, z)? Returns a point: the target itself when the line is
 // clear, otherwise the next waypoint of a (cached, periodically refreshed) path.
 export function steerTarget(sim, e, x, z) {
-  if (sim.mode !== 'level') return { x, z };
+  if (sim.mode !== 'level' && sim.mode !== 'berg') return { x, z };
   const n = getNav(sim.world);
   if (clearLine(n, e.pos.x, e.pos.z, x, z)) { e.path = null; return { x, z }; }
   const stale = !e.path || !e.path.length || Math.hypot(e.pathGoal.x - x, e.pathGoal.z - z) > 1.5 || sim.frame - e.pathAt > REPATH_FRAMES;

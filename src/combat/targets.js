@@ -46,7 +46,7 @@ export function pickLockTarget(sim, viewYaw) {
 
 export function deathblowTarget(sim) {
   const p = sim.player;
-  return nearestEnemy(sim, p.pos, (e) => e.state === 'broken' && dist2D(p.pos, e.pos) <= config.player.deathblow.range);
+  return nearestEnemy(sim, p.pos, (e) => e.state === 'broken' && dist2D(p.pos, e.pos) <= config.player.deathblow.range + Math.max(0, e.cfg.radius - 0.5));
 }
 
 export function stealthTarget(sim, aerial) {

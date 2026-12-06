@@ -80,15 +80,16 @@ export function createHud(root) {
       const p = sim.player, now = performance.now();
       // Top bar: the duel opponent, or (in the level) a boss/warden that is fighting you.
       const f = focusEnemy(sim);
-      const b = sim.mode !== 'level' ? (sim.mode === 'berg' ? null : sim.boss) : f && (f.kind === 'boss' || f.kind === 'brute' || f.kind === 'spear') && f.awareness === 'alerted' ? f : null;
+      const campaign = sim.mode === 'level' || sim.mode === 'berg';
+      const b = !campaign ? sim.boss : f && ['boss', 'brute', 'spear', 'leader', 'oni'].includes(f.kind) && f.awareness === 'alerted' ? f : null;
       root.classList.toggle('no-boss', !b);
       this.updateMarks(sim, project, b, now);
       el.plVit.style.transform = `scaleX(${(p.stats.vitality / p.stats.maxVitality).toFixed(3)})`;
       postureStyle(el.plPost, el.plPostBar, p.stats.posture / p.stats.maxPosture);
-      hiddenEl.style.display = sim.mode === "level" && isHidden(sim) ? 'block' : 'none';
+      hiddenEl.style.display = (sim.mode === "level" || sim.mode === "berg") && isHidden(sim) ? 'block' : 'none';
       this.updateTools(sim);
       const kb = sim.enemies[kanjiId] || sim.boss;
-      const head = kb ? project(kb.pos.x, 2.55 + kb.pos.y, kb.pos.z) : { visible: false };
+      const head = kb ? project(kb.pos.x, (kb.kind === 'oni' ? 4.2 : 2.55) + kb.pos.y, kb.pos.z) : { visible: false };
       const showK = now < kanjiUntil && head.visible;
       el.kanji.style.display = showK ? 'block' : 'none';
       if (showK) el.kanji.style.transform = `translate(${head.x}px, ${head.y}px) translate(-50%, -100%)`;
@@ -139,10 +140,10 @@ export function createHud(root) {
       const p = sim.player;
       let n = 0;
       for (const e of sim.enemies) {
-        if (e.state === 'dead' || e === topBarEnemy || sim.mode !== 'level') continue;
+        if (e.state === 'dead' || e === topBarEnemy || (sim.mode !== 'level' && sim.mode !== 'berg')) continue;
         const d = Math.hypot(e.pos.x - p.pos.x, e.pos.z - p.pos.z);
         if (d > 32) continue;
-        const sc = project(e.pos.x, e.pos.y + (e.kind === 'dog' ? 1.25 : 2.35 * (e.kind === 'brute' ? 1.25 : 1)), e.pos.z);
+        const sc = project(e.pos.x, e.pos.y + (e.air || 0) + (e.kind === 'dog' ? 1.25 : 2.35 * (e.kind === 'brute' ? 1.25 : e.kind === 'oni' ? 1.75 : 1)), e.pos.z);
         if (!sc.visible) continue;
         const m = markFor(n++);
         m.el.style.display = 'block';

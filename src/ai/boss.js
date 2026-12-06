@@ -165,6 +165,7 @@ export function updateEnemy(sim, b) {
   if (sim.activeFrame - b.lastBlockAt > 90) b.blockStreak = 0;
 
   b.t++;
+  b.air = 0;
   b.walking = 0; b.backing = false; // set again below by whatever moves him this frame (drives the walk cycle)
   switch (b.state) {
     case 'dormant':
@@ -221,6 +222,17 @@ export function updateEnemy(sim, b) {
     case 'attack': {
       const m = currentMove(b);
       if (b.t <= m.startup) face(b, p, m.track);
+      // feint: the wind-up breaks off and the real attack follows at once
+      if (m.feint && b.t >= m.startup) {
+        const next = nextMoveName(sim, b);
+        sim.events.push({ type: 'feint', id: b.id, kind: b.kind });
+        if (next) { beginMove(sim, b, next); break; }
+        b.moveName = null; setState(b, 'rest', 20); break;
+      }
+      // a leaping attack: up during the wind-up, down onto you as it lands (presentation height only)
+      if (m.hop) { const T = m.startup + m.active; b.air = b.t < T ? m.hop * Math.sin(Math.PI * Math.min(1, b.t / T)) : 0; }
+      // a ground slam sends out a shockwave as it lands
+      if (m.wave && b.t === m.startup) spawnWave(sim, b, m.wave);
       const lungeFrom = Math.max(0, m.startup - 12);
       if (b.t >= lungeFrom && b.t < m.startup + m.active && d > c.radius + config.player.radius + 0.5) {
         b.pos.x += Math.sin(b.yaw) * m.lunge * DT;
@@ -268,7 +280,7 @@ export function updateEnemy(sim, b) {
         b.deathblows++;
         if (b.deathblows >= c.deathblowsToKill) {
           b.moveName = null;
-          if (sim.mode === 'level' && b.rank === 'boss') {
+          if (sim.mode === 'level' && b.rank === 'boss' && b.kind === 'boss') {
             // the master's trial: he yields instead of dying, and the way on opens
             setState(b, 'yielded');
             b.perceptive = false; b.awareness = 'unaware'; b.meter = 0;
@@ -276,7 +288,7 @@ export function updateEnemy(sim, b) {
             sim.events.push({ type: 'trialPassed', id: b.id, key: b.key, rank: b.rank, kind: b.kind });
           } else {
             setState(b, 'dead');
-            if (b.kind === 'boss' || sim.mode !== 'level') sim.events.push({ type: 'bossDefeated' }); // any duel opponent ends the duel
+            if (sim.mode !== 'level' && sim.mode !== 'berg') sim.events.push({ type: 'bossDefeated' }); // any duel opponent ends the duel
             else sim.events.push({ type: 'enemyKilled', id: b.id, kind: b.kind, key: b.key, rank: b.rank });
           }
         } else {
@@ -312,6 +324,13 @@ export function updateEnemy(sim, b) {
     const dx = b.pos.x - b.home.x, dz = b.pos.z - b.home.z, L = Math.hypot(dx, dz);
     if (L > c.leash) { b.pos.x = b.home.x + (dx / L) * c.leash; b.pos.z = b.home.z + (dz / L) * c.leash; }
   }
+}
+
+// A ring that spreads along the ground from the slam. Jump over it (src/combat/shockwave.js).
+function spawnWave(sim, b, w) {
+  const x = b.pos.x + Math.sin(b.yaw) * (w.offset || 0), z = b.pos.z + Math.cos(b.yaw) * (w.offset || 0);
+  sim.waves.push({ x, z, r: 0, from: b.id, hit: false, speed: w.speed, maxRadius: w.maxRadius, width: w.width, clearHeight: w.clearHeight, damage: w.damage, postureDmg: w.postureDmg });
+  sim.events.push({ type: 'slam', id: b.id, at: { x, y: 0, z }, shake: 0.5 });
 }
 
 export function setBossState(b, state, stun = 0) {

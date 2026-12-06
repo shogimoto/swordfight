@@ -90,6 +90,10 @@ const LOOKS = {
   brute: { robe: 0x2c2f36, trim: 0x8b2a1e, skin: 0xa88466, scale: 1.3, hat: true },
   shield: { robe: 0x4a3a2c, trim: 0x6b2a1e, skin: 0xb8957a, scale: 1.08, hat: true, shield: true },
   archer: { robe: 0x55603e, trim: 0x2b2b2b, skin: 0xc29f80, scale: 1.0, strawHat: true, weapon: 'bow' },
+  bandit: { robe: 0x5a4632, trim: 0x3a2a1e, skin: 0xb08a6a, scale: 1.04, strawHat: true },
+  shinobi: { robe: 0x1d2127, trim: 0x3a3f48, skin: 0xb8957a, under: 0x2a2e36, scarf: 0x1d2127, scale: 0.95, headband: true },
+  leader: { robe: 0x4a2e24, trim: 0x9a7a3a, skin: 0xa88466, scale: 1.14, hat: true, weapon: 'naginata' },
+  oni: { robe: 0x3b2a1a, trim: 0xc9a227, skin: 0xa8382a, under: 0x6a5a3a, scale: 1.9, weapon: 'kanabo', horns: true },
   spear: { robe: 0x2e4a48, trim: 0xb8342a, skin: 0xd2b090, under: 0xcfc6b2, scale: 0.97, ponytail: true, headband: true, weapon: 'spear' },
 };
 let enemyViews = []; // { fig, trail, e }
@@ -114,7 +118,7 @@ function buildEnemyViews(sim) {
   enemyViews = sim.enemies.map((e) => {
     const fig = e.kind === 'dog' ? createDogFigure() : createFigure(LOOKS[e.kind] || LOOKS.guard);
     scene.add(fig.root);
-    return { fig, trail: createTrail(scene, e.kind === 'guard' ? 0xffb080 : 0xff7a5a), e };
+    return { fig, trail: createTrail(scene, e.kind === 'guard' || e.kind === 'bandit' ? 0xffb080 : 0xff7a5a), e };
   });
 }
 
@@ -182,8 +186,19 @@ const tmpDir = new THREE.Vector3();
 const threat = { low: 0, side: 0 };
 // Arrows in flight / stuck (sim.arrows): a small pool of meshes, oriented along their velocity.
 const arrowMeshes = [], arrowFwd = new THREE.Vector3(0, 0, 1), arrowDir = new THREE.Vector3();
+const enemyStars = [];
 function drawArrows(sim, alpha) {
-  const list = sim.arrows || [];
+  const list = (sim.arrows || []).filter((a) => !a.star);
+  const stars = (sim.arrows || []).filter((a) => a.star); // a shinobi's thrown stars
+  while (enemyStars.length < stars.length) { const m = makeShurikenMesh(); scene.add(m); enemyStars.push(m); }
+  for (let i = 0; i < enemyStars.length; i++) {
+    const m = enemyStars[i], a = stars[i];
+    m.visible = !!a && a.done !== 'deflected' && a.done !== 'hit';
+    if (!m.visible) continue;
+    const back = a.done ? 0 : (1 - alpha) / 60;
+    m.position.set(a.x - a.vx * back, a.y - a.vy * back, a.z - a.vz * back);
+    if (a.done) m.rotation.set(0.35, a.id * 1.7, 0.2, 'YXZ'); else m.rotation.set(0.15, state.time * 40 + a.id, 0, 'XYZ');
+  }
   while (arrowMeshes.length < list.length) { const m = makeArrowMesh(); scene.add(m); arrowMeshes.push(m); }
   for (let i = 0; i < arrowMeshes.length; i++) {
     const m = arrowMeshes[i], a = list[i];
@@ -193,6 +208,25 @@ function drawArrows(sim, alpha) {
     arrowDir.set(a.vx, a.vy, a.vz).normalize();
     m.position.set(a.x - a.vx * back, a.y - a.vy * back, a.z - a.vz * back).addScaledVector(arrowDir, -0.85 + (a.done ? 0.25 : 0)); // tip at the sim point
     m.quaternion.setFromUnitVectors(arrowFwd, arrowDir);
+  }
+}
+// The Oni's shockwaves (sim.waves): a bright ring of snow and dust running along the ground.
+const waveMeshes = [];
+const waveGeo = new THREE.RingGeometry(0.82, 1, 48); waveGeo.rotateX(-Math.PI / 2);
+function drawWaves(sim) {
+  const list = sim.waves || [];
+  while (waveMeshes.length < list.length) {
+    const m = new THREE.Mesh(waveGeo, new THREE.MeshBasicMaterial({ color: 0xff8a3a, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    m.renderOrder = 2; scene.add(m); waveMeshes.push(m);
+  }
+  for (let i = 0; i < waveMeshes.length; i++) {
+    const m = waveMeshes[i], w = list[i];
+    m.visible = !!w;
+    if (!w) continue;
+    const r = Math.max(0.3, w.r);
+    m.position.set(w.x, 0.06, w.z);
+    m.scale.set(r + w.width / 2, 1 + w.clearHeight, r + w.width / 2);
+    m.material.opacity = 0.85 * (1 - w.r / w.maxRadius);
   }
 }
 // Your shuriken (sim.shuriken): spinning flat in flight, tilted into whatever stopped them.
@@ -225,8 +259,8 @@ function handleEvent(e) {
     case 'arrowDeflect': devices.rumble(0.35, 70); sfx.perfect(); sparks.burst('perfect', e.at); screenFx.flash(0.25, '#fff6e0'); break;
     case 'arrowStuck': sfx.arrowThunk(); break;
     case 'block': devices.rumble(0.2, 60); sfx.block(); sparks.burst('block', e.at); break; // you block
-    case 'bossBlock': sfx.enemyBlock(e.kind === 'spear'); sparks.burst('block', e.at); break; // your hit is blocked
-    case 'bossDeflect': sfx.enemyDeflect(e.kind === 'spear'); sparks.burst('perfect', e.at); break; // he/she deflects YOU
+    case 'bossBlock': sfx.enemyBlock(e.kind === 'spear' || e.kind === 'leader'); sparks.burst('block', e.at); break; // your hit is blocked
+    case 'bossDeflect': sfx.enemyDeflect(e.kind === 'spear' || e.kind === 'leader'); sparks.burst('perfect', e.at); break; // he/she deflects YOU
     case 'playerHit': devices.rumble(0.8, 160); sfx.hit(); sparks.burst('hit', e.at); screenFx.hitPulse(e.perilous ? 1.2 : 1); break;
     case 'bossHit': {
       sfx.hit(); sparks.burst('hit', e.at);
@@ -247,10 +281,10 @@ function handleEvent(e) {
     case 'bossMove':
       if (e.kind === 'dog') sfx.snarl(e.move === 'leap');
       if (e.perilous) { sfx.perilous(); hud.perilous(Math.max(0.6, e.startup / 60), e.id); screenFx.perilous(); }
-      else if (e.kind !== 'dog') setTimeout(() => sfx.swing(e.move === 'overhead' || e.move === 'slashC'), Math.max(0, (e.startup - 6) * 16.7));
+      else if (e.kind !== 'dog' && !/feint/.test(e.move)) setTimeout(() => sfx.swing(e.move === 'overhead' || e.move === 'slashC' || e.kind === 'oni'), Math.max(0, (e.startup - 6) * 16.7));
       break;
     case 'postureBreak': devices.rumble(e.who === 'player' ? 0.9 : 0.5, 220); sfx.postureBreak(); sparks.burst('perfect', e.at); screenFx.shockwave(e.at, e.who === 'boss' ? 0xffc070 : 0xff5040); if (e.who === 'player') hud.showBanner('Haltung gebrochen', 900, 'red'); break;
-    case 'deathblow': devices.rumble(0.9, 260); if (!e.trial) sprayKill(e); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.6, '#ff2a10'); screenFx.shockwave(e.at, 0xff3020); if (!e.trial && !['guard', 'archer', 'shield', 'dog'].includes(e.kind)) hud.showBanner('Todesstoß', 1600, 'red big'); break;
+    case 'deathblow': devices.rumble(0.9, 260); if (!e.trial) sprayKill(e); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.6, '#ff2a10'); screenFx.shockwave(e.at, 0xff3020); if (!e.trial && !['guard', 'archer', 'shield', 'dog', 'bandit', 'shinobi'].includes(e.kind)) hud.showBanner('Todesstoß', 1600, 'red big'); break;
     case 'stealthKill': devices.rumble(0.7, 200); sprayKill(e); sfx.deathblow(); sparks.burst('death', e.at); screenFx.flash(0.45, '#ff2a10'); hud.showBanner(e.aerial ? 'Todesstoß von oben' : 'Todesstoß aus dem Hinterhalt', 1300, 'red'); break;
     case 'mikiri': sfx.mikiri(); sparks.burst('dust', e.at); hud.showBanner('Mikiri-Konter', 900); break;
     case 'jumpKick': sfx.kick(); sparks.burst('dust', e.at); break;
@@ -270,18 +304,23 @@ function handleEvent(e) {
     case 'artLocked': hud.showBanner(`${ART_INFO[e.art].name}: noch nicht gelernt (Schrein)`, 1200); break;
     case 'trialPassed': trialPassed(e); break;
     case 'areaExit': changeArea(e.to); break;
-    case 'bossStart': dojo.setDoor('closed'); sfx.wallBreak(); hud.showBanner(sim.boss.cfg.name, 2600, 'big'); break;
-    case 'phase': hud.showBanner(e.kind === 'boss' ? 'Er erhebt sich erneut' : 'Noch nicht besiegt', 2200, 'red big'); break;
+    case 'bossStart': if (state.mode === 'level') dojo.setDoor('closed'); sfx.wallBreak(); hud.showBanner(state.sim.boss.cfg.name, 2600, 'big'); break;
+    case 'phase': hud.showBanner(e.kind === 'boss' ? 'Er erhebt sich erneut' : e.kind === 'oni' ? 'Der Oni rast' : 'Noch nicht besiegt', 2200, 'red big'); break;
+    case 'slam': devices.rumble(0.7, 200); sfx.wallBreak(); sparks.burst('dust', e.at); rig.addShake(0.45); break;
+    case 'waveCleared': sparks.burst('dust', { ...state.sim.player.pos, y: state.sim.player.pos.y + 0.2 }); break;
     case 'wallBreak': setTimeout(() => { dojo.breakWall(state.sim.boss.pos); sfx.wallBreak(); rig.addShake(0.5); screenFx.flash(0.4, '#dfe6ff'); }, 900); break;
     case 'enemyKilled': {
       const pts = CAMPAIGN.has(state.mode) && state.save ? recordDefeat(config, state.save, e.key, e.rank) : 0;
       if (pts) saveNow();
       if (e.kind === 'brute') hud.showBanner('Der Hofwächter fällt', 1800);
-      if (e.kind === 'spear') hud.showBanner('Shirane Aoi ist besiegt' + (pts ? ` · +${pts} ${pts === 1 ? 'Punkt' : 'Punkte'}` : ''), 2400, 'big');
+      const ptsTxt = pts ? ` · +${pts} ${pts === 1 ? 'Punkt' : 'Punkte'}` : '';
+      if (e.kind === 'spear') hud.showBanner('Shirane Aoi ist besiegt' + ptsTxt, 2400, 'big');
+      if (e.kind === 'leader') hud.showBanner('Gonzō ist besiegt' + ptsTxt, 2400, 'big');
+      if (e.kind === 'oni') { hud.showBanner('Der Oni ist bezwungen' + ptsTxt, 3200, 'big'); setTimeout(() => hud.showBanner('Der Weg durch den Bambuswald folgt in Meilenstein 7', 3200), 3400); }
       break;
     }
     case 'bossDefeated': hud.showBanner('Sieg · R / A für eine neue Runde', 6000, 'big'); break;
-    case 'playerDied': sfx.death(); hud.showBanner(CAMPAIGN.has(state.mode) ? `死 · R / A: zurück ${state.save && state.save.shrine ? 'zum Schrein' : 'zum Anfang'}` : '死 · R / A: noch einmal', 6000, 'red big'); break;
+    case 'playerDied': sfx.death(); hud.showBanner((e.fell ? 'Abgestürzt · ' : '') + (CAMPAIGN.has(state.mode) ? `死 · R / A: zurück ${state.save && state.save.shrine ? 'zum Schrein' : 'zum Anfang'}` : '死 · R / A: noch einmal'), 6000, 'red big'); break;
   }
 }
 
@@ -365,7 +404,7 @@ const loop = createLoop({
     };
     state.time += dt;
     lerpBody(playerFig, p);
-    const calm = sim.mode === 'level' && !sim.enemies.some((e) => e.awareness === 'alerted' && e.state !== 'dead' && e.state !== 'dormant');
+    const calm = (sim.mode === 'level' || sim.mode === 'berg') && !sim.enemies.some((e) => e.awareness === 'alerted' && e.state !== 'dead' && e.state !== 'dormant');
     // the nearest attacking enemy's move sets how low your guard sits (known from its first frame)
     // and which side it comes at: where its weapon tip is, across your body (last frame's pose)
     let threatD = 7, threatV = null;
@@ -391,6 +430,7 @@ const loop = createLoop({
       v.fig.root.visible = e.state !== 'dead' || e.t < 240;
       if (!near) { v.fig.root.visible = false; continue; }
       lerpBody(v.fig, e);
+      if (e.air) v.fig.root.position.y += e.air; // a shinobi's leap
       const bp = v.fig.dog ? poseDog(v.fig, e, dt) : poseBoss(v.fig, e, dt);
       if (!v.fig.dog) v.fig.bladeMat.emissive.setRGB(bp.glow * 0.9, bp.glow * 0.75, bp.glow * 0.5);
       if (v.fig.bow) v.fig.bow.userData.nocked.material.emissive.setRGB(bp.glow * 1.2, bp.glow, bp.glow * 0.6); // release glint
@@ -408,7 +448,8 @@ const loop = createLoop({
     blood.update(dt);
     dojo.update(dt, state.time, playerFig.root.position, camera.getWorldDirection(viewDirTmp));
     if (area === 'dojo') outdoor.update(dt, state.time, playerFig.root.position);
-    if (mountain) mountain.update(dt, state.time, playerFig.root.position);
+    if (mountain) mountain.update(dt, state.time, playerFig.root.position, sim.world);
+    drawWaves(sim, dt);
     screenFx.update(dt, p.stats.vitality / p.stats.maxVitality);
 
     const look = state.paused ? { yaw: 0, pitch: 0 } : devices.look(dt);
@@ -436,8 +477,12 @@ function pickMood(sim) {
   if ((intro && intro.active) || (!state.started && state.paused)) return 'title';
   const p = sim.player, b = sim.boss;
   if (p.state === 'dead') return 'none';
+  if (sim.mode === 'berg') {
+    if (b && b.state !== 'dead' && sim.world.doorSealed) return b.phase >= 2 ? 'boss2' : 'boss';
+    return sim.enemies.some((e) => e.awareness === 'alerted' && e.state !== 'dead' && e.state !== 'dormant') ? 'tension' : 'explore';
+  }
   if (b && b.state === 'dead') return 'none';
-  if (sim.mode === 'berg' || (b && b.state === 'yielded')) return 'explore';
+  if (b && b.state === 'yielded') return 'explore';
   if (b && (sim.mode !== 'level' ? sim.boss.kind === 'boss' : sim.world.doorSealed)) return b.phase >= 2 ? 'boss2' : 'boss';
   if (sim.mode !== 'level') return 'tension';
   return sim.enemies.some((e) => e.awareness === 'alerted' && e.state !== 'dead' && e.state !== 'dormant') ? 'tension' : 'explore';

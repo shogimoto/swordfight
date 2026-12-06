@@ -43,6 +43,7 @@ export function resolveBossAttack(sim, b = sim.boss) {
   const p = sim.player;
   if (!moveActive(b) || b.hitDone) return;
   const m = currentMove(b);
+  if (m.wave || m.feint) return; // a slam hits only through its shockwave; a feint never lands
   if (!inSector(b, p, m.range, m.arc, config.player.radius)) return;
   const C = config.combat, P = config.player;
   const at = midpoint(b, p);
@@ -233,7 +234,7 @@ function cleanHit(sim, p, b, a) {
   if (bossPosture(sim, b, a.postureDmg)) return;
   if (zero) { breakBoss(sim, b); return; }
   const armored = b.state === 'attack' && B.armorWhileAttacking;
-  if (!armored && b.state !== 'stagger') setBossState(b, 'hitstun', B.hitstun);
+  if (!armored && !B.noFlinch && b.state !== 'stagger') setBossState(b, 'hitstun', B.hitstun);
 }
 
 // ---- shuriken vs enemy ---------------------------------------------------------
@@ -260,7 +261,7 @@ export function shurikenHitsEnemy(sim, b, s) {
   if (zero) { breakBoss(sim, b); return; }
   // caught off guard on the shield side-step: his guard drops for a moment
   if (b.cfg.shield && !SHIELD_DOWN.has(b.state) && b.state !== 'attack') { setBossState(b, 'stagger', Math.round(b.cfg.staggerFrames * 0.6)); return; }
-  if (FLINCHABLE.has(b.state)) setBossState(b, 'hitstun', S.flinchFrames);
+  if (FLINCHABLE.has(b.state) && !b.cfg.noFlinch) setBossState(b, 'hitstun', S.flinchFrames);
 }
 
 // Called from the player state machine.

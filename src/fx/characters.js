@@ -46,7 +46,7 @@ const SPEAR = {
   sweep:  { wind: { yaw: -2.2, pitch: 0.75, reach: 0.0, lean: 0.25, twist: -0.85, crouch: 0.45 }, end: { yaw: 2.2, pitch: 0.75, reach: 0.15, lean: 0.3, twist: 0.85, crouch: 0.45 } },
   slam:   { wind: { yaw: 0.0, pitch: -1.7, reach: -0.25, lean: -0.2, twist: 0.1 }, end: { yaw: 0.0, pitch: 0.55, reach: 0.25, lean: 0.4, twist: 0.0, crouch: 0.15 } },
 };
-const SPEAR_ANIM = { jab: 'jab', jab2: 'jab', thrust: 'thrust', swing: 'swing', sweep: 'sweep', slam: 'slam' };
+const SPEAR_ANIM = { jab: 'jab', jab2: 'jab', thrust: 'thrust', swing: 'swing', swing2: 'swing', sweep: 'sweep', slam: 'slam' };
 // Where each swing ends up, for the player's guard: 0 = high (overhead, head height), 1 = low (legs).
 const ATTACK_LOW = {
   spear: { jab: 1, thrust: 0.9, swing: 0.8, sweep: 1, slam: 0 },
@@ -60,7 +60,7 @@ export function attackLow(fig, b) {
   return ATTACK_LOW.sword[BOSS_ANIM[b.moveName] || 'slashR'] ?? 0.25;
 }
 
-const BOSS_ANIM = { jab: 'thrust', jab2: 'thrust', bash: 'thrust', chop: 'overhead', slashA: 'slashR', slashB: 'slashL', slashC: 'overhead', lunge: 'slashR', rising: 'rising', overhead: 'overhead', quick: 'slashL', thrust: 'thrust', sweep: 'sweep', delayed: 'overhead', grab: 'grab' };
+const BOSS_ANIM = { jab: 'thrust', jab2: 'thrust', bash: 'thrust', chop: 'overhead', slashA: 'slashR', slashB: 'slashL', slashC: 'overhead', lunge: 'slashR', rising: 'rising', overhead: 'overhead', quick: 'slashL', thrust: 'thrust', sweep: 'sweep', delayed: 'overhead', grab: 'grab', feint: 'overhead', leapCut: 'overhead', smash: 'overhead', swipe: 'slashR', back: 'slashL', ram: 'thrust', reap: 'sweep', slam: 'overhead', stomp: 'overhead' };
 const PLAYER_ANIM = ['slashR', 'slashL', 'overhead'];
 
 function mat(color, extra = {}) {
@@ -97,13 +97,22 @@ export function createFigure(look) {
   }
 
   // Sword: grip + guard share one mesh, the blade has its own material (telegraph glint).
-  const spear = look.weapon === 'spear';
+  const spear = look.weapon === 'spear' || look.weapon === 'naginata'; // polearms share the spear's stances
+  const kanabo = look.weapon === 'kanabo';
   const sword = new THREE.Group();
   hand.add(sword);
-  sword.add((spear ? swordParts.shaft : swordParts.hilt).clone());
-  const bladeMat = new THREE.MeshStandardMaterial({ color: 0xd8dde6, metalness: 0.9, roughness: 0.25, emissive: 0x000000 });
-  const blade = new THREE.Mesh(spear ? swordParts.yariGeo : swordParts.bladeGeo, bladeMat);
+  sword.add((spear ? swordParts.shaft : kanabo ? swordParts.club : swordParts.hilt).clone());
+  // the "blade" carries the telegraph glint: the spear head, the naginata's curved blade, the club's iron studs
+  const bladeMat = new THREE.MeshStandardMaterial({ color: kanabo ? 0x5a5a60 : 0xd8dde6, metalness: 0.9, roughness: 0.25, emissive: 0x000000 });
+  const blade = new THREE.Mesh(look.weapon === 'naginata' ? swordParts.naginataGeo : spear ? swordParts.yariGeo : kanabo ? swordParts.studGeo : swordParts.bladeGeo, bladeMat);
   sword.add(blade);
+  if (look.horns) { // the Oni: two horns on the brow
+    for (const sx of [-1, 1]) {
+      const h = new THREE.Mesh(swordParts.hornGeo, swordParts.hornMat);
+      h.position.set(0.06 * sx, 0.74, 0.06); h.rotation.set(-0.35, 0, -0.35 * sx);
+      torso.add(h);
+    }
+  }
 
   // Scabbard (saya) through the sash at the left hip, mouth forward, tip angled back and down.
   // The sword is re-parented into it while sheathed; its blade sits inside the saya.
@@ -111,16 +120,16 @@ export function createFigure(look) {
   sheath.position.set(0.19, 0.0, 0.16);
   sheath.rotation.set(0.38, Math.PI + 0.12, 0, 'YXZ');
   torso.add(sheath);
-  if (!spear) sheath.add(swordParts.saya.clone()); // the spear has no scabbard
+  if (!spear && !kanabo) sheath.add(swordParts.saya.clone()); // polearms and the club have no scabbard
   const bow = look.weapon === 'bow' ? makeBow(armL) : null; // the archer: bow in the left hand
   const shield = look.shield ? makeShield(armL) : null; // the shield-bearer: tate on the left forearm
 
   root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   root.scale.setScalar(scale);
 
-  const tipLocal = new THREE.Vector3(0, 0, spear ? 2.38 : 1.1);
-  const baseLocal = new THREE.Vector3(0, 0, spear ? 1.85 : 0.2);
-  const fig = { spear, bow, shield, bowDraw: 0, meleeT: 0, root, body, torso, armR, armL, hand, sword, blade, bladeMat, legs, tipLocal, baseLocal, walkPhase: 0, sheath, sheathed: false, sheathT: 0, hinge: {}, mesh: null };
+  const tipLocal = new THREE.Vector3(0, 0, spear ? 2.38 : kanabo ? 1.45 : 1.1);
+  const baseLocal = new THREE.Vector3(0, 0, spear ? 1.85 : kanabo ? 0.5 : 0.2);
+  const fig = { spear, kanabo, bow, shield, bowDraw: 0, meleeT: 0, root, body, torso, armR, armL, hand, sword, blade, bladeMat, legs, tipLocal, baseLocal, walkPhase: 0, sheath, sheathed: false, sheathT: 0, hinge: {}, mesh: null };
   whenFighterReady(() => attachFighterMesh(fig, look));
   return fig;
 }
@@ -209,7 +218,25 @@ const swordParts = (() => {
   const col = new THREE.CylinderGeometry(0.026, 0.022, 0.1, 8); col.rotateX(Math.PI / 2); col.translate(0, 0, 1.98);
   const shaft = new THREE.Mesh(mergeGeos([sh, cap, col], [0x2a1a14, 0x6b5a3a, 0x6b5a3a]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.25 }));
   const yariGeo = new THREE.ConeGeometry(0.032, 0.36, 4); yariGeo.rotateX(Math.PI / 2); yariGeo.scale(1, 0.45, 1); yariGeo.translate(0, 0, 2.2);
-  return { hilt, bladeGeo, saya, shaft, yariGeo };
+  // naginata: a long curved blade on the same shaft
+  const nag = new THREE.BoxGeometry(0.012, 0.05, 0.62); nag.translate(0, 0, 0.31);
+  const np = nag.attributes.position;
+  for (let i = 0; i < np.count; i++) { const z = np.getZ(i); np.setY(i, np.getY(i) + 0.22 * (z / 0.62) ** 2); } // curve up toward the tip
+  nag.translate(0, 0, 1.98);
+  const naginataGeo = nag;
+  // kanabō: a long iron-bound club, thin at the grip and thick toward the end, with studs
+  const cg = new THREE.CylinderGeometry(0.11, 0.045, 1.55, 8); cg.rotateX(Math.PI / 2); cg.translate(0, 0, 0.62);
+  const club = new THREE.Mesh(mergeGeos([cg], [0x2a1c14]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.2 }));
+  const studs = [];
+  for (let i = 0; i < 5; i++) for (let k = 0; k < 6; k++) {
+    const z = 0.75 + i * 0.16, a = k / 6 * Math.PI * 2 + i * 0.5, rr = 0.06 + 0.05 * ((z + 0.15) / 1.55);
+    const st = new THREE.ConeGeometry(0.025, 0.06, 4); st.rotateZ(-Math.PI / 2); st.rotateY(0); st.translate(rr + 0.02, 0, 0);
+    st.rotateZ(a); st.translate(0, 0, z); studs.push(st);
+  }
+  const studGeo = mergeGeometries(studs);
+  const hornGeo = new THREE.ConeGeometry(0.035, 0.2, 6); hornGeo.translate(0, 0.1, 0);
+  const hornMat = new THREE.MeshStandardMaterial({ color: 0xe8dcc0, roughness: 0.5 });
+  return { hilt, bladeGeo, saya, shaft, yariGeo, naginataGeo, club, studGeo, hornGeo, hornMat };
 })();
 
 function mergeGeos(geos, colors) {
@@ -538,12 +565,23 @@ export function poseBoss(fig, b, dt = 1 / 60) {
     applyPose(fig, pose, extra);
     return { trail, glow: b.state === 'aim' ? clamp((b.t - (b.cfg.bow.drawFrames - 14)) / 10, 0, 1) : glow };
   }
+  if (b.state === 'aim' && !fig.bow) {
+    // a shinobi winds up a throw: left hand back past the ear, then whips forward on release
+    const k = clamp(b.t / Math.max(1, b.cfg.bow.drawFrames), 0, 1);
+    pose = { ...mix(POSES.guard, POSES.rest, 0.4), lPitch: -1.6 + k * 0.4, lYaw: 0.9 - k * 0.5, lBlend: 1, twist: 0.4 * k };
+    applyPose(fig, pose, { legs: [0.3, -0.3] });
+    return { trail: false, glow: clamp((b.t - (b.cfg.bow.drawFrames - 10)) / 8, 0, 1) };
+  }
   if (fig.spear) {
     // no scabbard: unaware she carries the spear upright; in a fight, idle and walking use her stance
     const calm = b.state === 'dormant' || b.state === 'patrol';
     if (calm) pose = { ...SPEAR.calm, crouch: pose.crouch ?? 0 };
     else if (pose === POSES.rest) pose = SPEAR.rest;
     else if (b.state === 'investigate' || b.state === 'search') pose = mix(SPEAR.calm, SPEAR.rest, 0.6);
+    applyPose(fig, pose, extra);
+    return { trail, glow };
+  }
+  if (fig.kanabo) { // the Oni carries its club; sitting it rests the club across its knees
     applyPose(fig, pose, extra);
     return { trail, glow };
   }

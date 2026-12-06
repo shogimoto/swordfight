@@ -386,6 +386,20 @@ cam.py > 4 && cam.y < 6.7 && cam.y > 4.6 && cam.d > 0.5 ? ok(`camera on the watc
   berg.mode === 'berg' && back.mode === 'level' && back.z > 20 ? ok('area change: the garden gate loads the mountain path, its gate leads back') : fail('area change', JSON.stringify({ berg, back }));
 }
 
+
+// --- the mountain path: the temple gate closes on the Oni, its slam's shockwave is drawn ------------
+{
+  await page.goto(pathToFileURL(file).href + '?defaults&mode=berg&autostart&nointro&nosave');
+  await page.waitForFunction(() => window.__dojo && window.__dojo.game && window.__dojo.game.sim && window.__dojo.game.sim.mode === 'berg' && window.__dojo.game.sim.frame > 5, null, { timeout: 15000 });
+  await page.evaluate(() => { const s = window.__dojo.game.sim; for (const e of s.enemies) if (e.kind !== 'oni') { e.state = 'dead'; e.perceptive = false; } const p = s.player; p.pos.x = p.prev.x = 0; p.pos.z = p.prev.z = 162.5; });
+  await page.waitForFunction(() => window.__dojo.game.sim.world.doorSealed, null, { timeout: 5000 }).catch(() => {});
+  await page.evaluate(() => { const s = window.__dojo.game.sim, O = s.boss; s.bossAI = false; O.cfgName = 'oni2'; O.phase = 2; O.state = 'idle'; O.pos.x = O.prev.x = 0; O.pos.z = O.prev.z = 170; const p = s.player; p.pos.z = p.prev.z = 164; p.stats.vitality = 999; window.__dojo.forceBossString(s, 'slam', 'stop'); });
+  await page.waitForFunction(() => (window.__dojo.game.sim.waves || []).some((w) => w.r > 1.5), null, { timeout: 5000 }).catch(() => {});
+  await page.screenshot({ path: 'test-results/oni-shockwave.png' });
+  const r = await page.evaluate(() => { const s = window.__dojo.game.sim; return { sealed: s.world.doorSealed, waves: s.waves.length, boss: document.getElementById('hud').classList.contains('no-boss') ? null : 'bar', calls: window.__dojo.renderer.info.render.calls }; });
+  r.sealed && r.waves > 0 && r.boss ? ok(`mountain path: the temple gate closes, the Oni's shockwave runs (${r.calls} draw calls)`) : fail('mountain path boss', JSON.stringify(r));
+}
+
 // --- errors & network --------------------------------------------------------
 external.length === 0 ? ok('no external requests') : fail('no external requests', external.join(', '));
 const realErrors = errors.filter((e) => !/pointer ?lock/i.test(e));

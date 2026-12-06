@@ -13,7 +13,7 @@ import { DT, DEG, turnToward, yawTo, dist2D, wrapAngle } from '../core/math.js';
 import { addDamage, addPosture } from './stats.js';
 import { setState, isInvulnerable } from './player.js';
 import { activeBox } from '../world/collision.js';
-import { groundAt } from '../world/level.js';
+import { worldGround } from '../world/level.js';
 
 const CHEST = 1.25; // aim height above the feet
 const BOW_HEIGHT = 1.45; // arrow leaves the bow this high above the archer's feet
@@ -41,6 +41,7 @@ export function updateArcher(sim, b) {
   }
   if (b.state !== 'idle' && b.state !== 'approach' && b.state !== 'strafe') return false;
   if (reachable || p.state === 'dead' || !sim.bossAI) return false;
+  if (bow.mobile && (sim.activeFrame < (b.nextThrowAt || 0) || d > bow.range)) return false; // a shinobi: closes in between throws
   // out of reach: stand at the post, face you and shoot when there's a clear line
   b.walking = 0;
   b.yaw = turnToward(b.yaw, yawTo(b.pos.x, b.pos.z, p.pos.x, p.pos.z), c.turnRate * DEG * DT);
@@ -53,7 +54,7 @@ export function updateArcher(sim, b) {
 }
 
 function clearShot(sim, b, p) {
-  if (sim.mode !== 'level') return true;
+  if (sim.mode !== 'level' && sim.mode !== 'berg') return true;
   return segmentFree(sim.world, b.pos, p.pos, 0.6);
 }
 
@@ -63,7 +64,8 @@ function fire(sim, b) {
   const o = { x: b.pos.x + Math.sin(b.yaw) * 0.5, y: b.pos.y + BOW_HEIGHT, z: b.pos.z + Math.cos(b.yaw) * 0.5 };
   const dx = t.x - o.x, dy = t.y - o.y, dz = t.z - o.z, L = Math.hypot(dx, dy, dz) || 1;
   const s = bow.arrowSpeed;
-  sim.arrows.push({ id: sim.nextArrowId++, from: b.id, x: o.x, y: o.y, z: o.z, vx: (dx / L) * s, vy: (dy / L) * s, vz: (dz / L) * s, t: 0, ox: o.x, oz: o.z });
+  if (bow.mobile) b.nextThrowAt = sim.activeFrame + bow.cooldown;
+  sim.arrows.push({ star: !!bow.star, id: sim.nextArrowId++, from: b.id, x: o.x, y: o.y, z: o.z, vx: (dx / L) * s, vy: (dy / L) * s, vz: (dz / L) * s, t: 0, ox: o.x, oz: o.z });
   sim.events.push({ type: 'arrowFire', id: b.id, at: o });
 }
 
@@ -100,8 +102,8 @@ export function updateArrows(sim) {
     for (let i = 0; i < sub && !a.done; i++) {
       a.x += (a.vx * DT) / sub; a.y += (a.vy * DT) / sub; a.z += (a.vz * DT) / sub;
       const travelled = Math.hypot(a.x - a.ox, a.z - a.oz);
-      if (sim.mode === 'level' && travelled > 0.6 && blockedAt(sim.world, a.x, a.z)) { a.done = 'wall'; sim.events.push({ type: 'arrowStuck', at: { x: a.x, y: a.y, z: a.z } }); break; }
-      const g = sim.mode === 'level' ? groundAt(a.x, a.z, a.y + 0.2, sim.world.plats) : 0;
+      if ((sim.mode === 'level' || sim.mode === 'berg') && travelled > 0.6 && blockedAt(sim.world, a.x, a.z)) { a.done = 'wall'; sim.events.push({ type: 'arrowStuck', at: { x: a.x, y: a.y, z: a.z } }); break; }
+      const g = worldGround(sim.world, a.x, a.z, a.y + 0.2);
       if (a.y < g) { a.done = 'ground'; a.y = g; sim.events.push({ type: 'arrowStuck', at: { x: a.x, y: a.y, z: a.z } }); break; }
       // the player: a vertical capsule
       const hd = Math.hypot(a.x - p.pos.x, a.z - p.pos.z), dyp = a.y - p.pos.y;
