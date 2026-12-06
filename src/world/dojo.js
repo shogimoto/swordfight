@@ -3,6 +3,7 @@
 // Everything is built from primitives + canvas textures. Walkable areas come from config.arena
 // (shared with world/collision.js), so visuals and collision cannot drift apart.
 import * as THREE from 'three';
+import { mergeStatic } from '../fx/mergeStatic.js';
 import { config } from '../config.js';
 
 function canvasTex(w, h, draw, repeat = [1, 1]) {
@@ -60,6 +61,7 @@ function box(w, h, d, mat, x, y, z, parent) {
 }
 
 export function buildDojo(scene) {
+  const before = new Set(scene.children);
   const A = config.arena;
   const [x0, z0, x1, z1] = A.room;
   const H = A.ceiling;
@@ -259,6 +261,10 @@ export function buildDojo(scene) {
   const dummy = new THREE.Object3D();
 
   let broken = false;
+
+  // bake the static shell into one mesh per material (draw calls)
+  mergeStatic(scene, { candidates: scene.children.filter((o) => !before.has(o)), exclude: new Set([door, outside, ...screens.map((sc) => sc.mesh), ...chunks.map((c) => c.mesh)]) });
+  mergeStatic(outside);
 
   return {
     moon,
