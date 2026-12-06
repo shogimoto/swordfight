@@ -333,7 +333,7 @@ cam.py > 4 && cam.y < 6.7 && cam.y > 4.6 && cam.d > 0.5 ? ok(`camera on the watc
 // --- fallen enemies lie still (no walk cycle on a corpse) ------------------------------------------
 {
   await page.evaluate(() => { const s = window.__dojo.game.sim; for (const e of s.enemies) { e.state = 'dead'; e.t = 0; e.walking = 3; } });
-  const legs = () => page.evaluate(() => window.__dojo.enemyViews().map((v) => v.fig.legs.map((l) => l.rotation.x.toFixed(4)).join()).join('|'));
+  const legs = () => page.evaluate(() => window.__dojo.enemyViews().map((v) => v.fig.legs.map((l) => (l.rotation || l.hip.rotation).x.toFixed(4)).join()).join('|'));
   await page.waitForTimeout(300);
   const l0 = await legs(); await page.waitForTimeout(600); const l1 = await legs();
   l0 === l1 ? ok('fallen enemies lie still (legs do not move)') : fail('corpse legs', l0 + ' vs ' + l1);
