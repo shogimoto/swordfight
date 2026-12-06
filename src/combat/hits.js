@@ -145,11 +145,38 @@ export function resolvePlayerAttack(sim) {
 
 function swordHitsEnemy(sim, p, b, a) {
   if (b.awareness !== 'alerted') alert(sim, b); // a clumsy open hit wakes him up (no block this time)
+  else if (shieldCovers(b, p)) return shieldBlock(sim, p, b, a);
   else if (canBlockNow(b, p)) return blocked(sim, p, b, a);
   cleanHit(sim, p, b, a);
 }
 
 function canBlockNow(b, p) { return canBlock(b) && facing(b, p, 160); }
+
+// Shield-bearer: the shield stops anything from the front unless he is reeling (hit, staggered,
+// broken). It works even mid-attack. Posture still builds; a run of blocks earns you a shove.
+const SHIELD_DOWN = new Set(['hitstun', 'stagger', 'broken', 'deathblown', 'dead', 'throw']);
+function shieldCovers(b, p) {
+  const S = b.cfg.shield;
+  return !!S && !SHIELD_DOWN.has(b.state) && facing(b, p, S.frontArc);
+}
+function shieldBlock(sim, p, b, a) {
+  const S = b.cfg.shield, C = config.combat;
+  const at = midpoint(p, b);
+  b.blockStreak = sim.activeFrame - b.lastBlockAt < 120 ? b.blockStreak + 1 : 1;
+  b.lastBlockAt = sim.activeFrame;
+  hitstop(sim, C.hitstop.block);
+  sim.events.push({ type: 'shieldBlock', id: b.id, kind: b.kind, at, shake: C.shake.block * 0.6 });
+  if (bossPosture(sim, b, a.postureDmg * S.postureMult)) return; // broken: the shield drops
+  if (b.blockStreak >= S.bashAfterBlocks && b.state !== 'attack') {
+    b.blockStreak = 0;
+    addPosture(p.stats, S.bashPushPosture * sim.mods.playerPostureTakenMult, config.player.postureRegen);
+    setState(p, 'recoil', config.player.recoilStun);
+    sim.events.push({ type: 'shieldBash', id: b.id, at });
+    startString(sim, b, 'counter');
+    return;
+  }
+  if (b.state !== 'attack') setBossState(b, 'block', 14);
+}
 
 function blocked(sim, p, b, a) {
   const B = b.cfg, C = config.combat;

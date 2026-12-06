@@ -451,6 +451,46 @@ const archerStrings = {
 };
 config.archer = { ...deepMerge(JSON.parse(JSON.stringify(config.guard)), archerOverrides), moves: { slashA: { ...config.guard.moves.slashA, ...archerOverrides.moves.slashA }, slashB: { ...config.guard.moves.slashB, ...archerOverrides.moves.slashB } }, strings: archerStrings };
 
+// The shield-bearer: a tall wooden shield blocks every hit from the front, even while he attacks,
+// but each block still costs him posture, and he turns slowly. Flank him (dodge round his shield
+// side), break his posture, or catch him from behind. Answers a run of blocked hits with a bash.
+const shieldOverrides = {
+  name: 'Shield-bearer',
+  radius: 0.55,
+  maxVitality: 80,
+  maxPosture: 90,
+  walkSpeed: 1.9,
+  runSpeed: 3.8,
+  strafeSpeed: 1.1,
+  turnRate: 105, // deg/s: slow, so you can get round his shield
+  postureRegen: { delay: 70, perSecond: 7 },
+  deflectAfterBlocks: 99, // he never deflects; the shield does the work
+  armorWhileAttacking: false,
+  brokenFrames: 170,
+  deathblowsToKill: 1,
+  patrolSpeed: 1.0,
+  ai: { closeRange: 2.2, midRange: 5.0, attackChance: 0.32, afterStringRest: [26, 56] },
+  moves: {
+    jab:  { startup: 18, active: 4, recovery: 22, link: 6, range: 2.5, arc: 40,  damage: 12, postureDmg: 16, deflectPosture: 14, lunge: 1.6, track: 130 },
+    jab2: { startup: 14, active: 4, recovery: 24, link: 6, range: 2.5, arc: 40,  damage: 12, postureDmg: 16, deflectPosture: 14, lunge: 1.8, track: 120 },
+    bash: { startup: 16, active: 5, recovery: 26, link: 7, range: 1.9, arc: 100, damage: 6,  postureDmg: 34, deflectPosture: 10, lunge: 3.5, track: 140 },
+    chop: { startup: 28, active: 6, recovery: 30, link: 8, range: 2.4, arc: 90,  damage: 18, postureDmg: 26, deflectPosture: 20, lunge: 2.0, track: 110 },
+  },
+  shield: {
+    frontArc: 150, // degrees in front of him that the shield covers
+    postureMult: 0.55, // share of your hit's posture damage he takes when the shield stops it
+    bashAfterBlocks: 4, // after this many blocked hits in a row he shoves you with the shield (you recoil)
+    bashPushPosture: 18, // posture that shove costs you
+  },
+};
+const shieldStrings = {
+  poke:    { moves: ['jab'], branch: [['jab2', 1], ['bash', 0.8], ['stop', 1.5]], range: [0, 2.8], weight: 3 },
+  chop:    { moves: ['chop'], branch: [['jab2', 1], ['stop', 1.5]], range: [0, 2.8], weight: 1.5 },
+  bash:    { moves: ['bash', 'jab2'], range: [0, 2.2], weight: 1.2 },
+  counter: { moves: ['bash', 'jab2'], range: [0, 99], weight: 0 },
+};
+config.shield = { ...deepMerge(JSON.parse(JSON.stringify(config.guard)), shieldOverrides), moves: shieldOverrides.moves, strings: shieldStrings };
+
 // ----------------------------------------------------------------------------
 //  Stealth (Milestone 3). Enemies fill an awareness meter while they can see you:
 //  0 = unaware, suspicious at `suspiciousAt`, alerted at 1.

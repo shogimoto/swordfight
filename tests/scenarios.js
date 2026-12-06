@@ -537,6 +537,55 @@ export function scenarios(api) {
     assert(A.state === 'dead', 'archer dead: ' + A.state);
   });
 
+  // ---- the shield-bearer -----------------------------------------------------------------------
+  function shieldSim(angleDeg, dist = 1.7) {
+    const sim = level({ bossAI: false });
+    const S = sim.enemies.find((e) => e.kind === 'shield');
+    for (const e of sim.enemies) if (e !== S) { e.perceptive = false; e.state = 'dead'; }
+    place(S, 0, -76); S.yaw = Math.PI; S.home = { x: 0, z: -76 };
+    const a = S.yaw + angleDeg * Math.PI / 180; // where the player stands, seen from him
+    place(sim.player, Math.sin(a) * dist, -76 + Math.cos(a) * dist);
+    sim.player.yaw = Math.atan2(-Math.sin(a), -Math.cos(a)); // facing him
+    api.alert(sim, S, false);
+    run(sim, 40); // settle onto the slope
+    S.state = 'idle'; S.t = 0; S.yaw = S.prev.yaw = Math.PI; S.blockStreak = 0;
+    return { sim, S };
+  }
+  const swings = (sim, n, every = 30) => run(sim, n * every, (i) => (i % every === 0 ? press('attack') : idle()));
+
+  test('shield-bearer: the shield stops every frontal hit, even mid-attack, but posture builds', () => {
+    const { sim, S } = shieldSim(0);
+    const ev = swings(sim, 3);
+    assert(evOf(ev, 'shieldBlock', S.id).length === 3 && !evOf(ev, 'bossHit', S.id).length, 'frontal hits blocked: ' + ev.map((e) => e.type));
+    assert(S.stats.posture > 0 && S.stats.vitality === S.stats.maxVitality, `posture ${S.stats.posture}, vitality ${S.stats.vitality}`);
+    const mid = shieldSim(0);
+    mid.sim.boss = mid.S; forceBossString(mid.sim, 'chop', 'stop');
+    const ev2 = run(mid.sim, 12, (i) => (i === 0 ? press('attack') : idle()));
+    assert(evOf(ev2, 'shieldBlock', mid.S.id).length === 1 && mid.S.state === 'attack', 'blocked while he attacks: ' + ev2.map((e) => e.type) + ' / ' + mid.S.state);
+  });
+
+  test('shield-bearer: a run of blocked hits earns a shield shove', () => {
+    const { sim, S } = shieldSim(0);
+    const ev = swings(sim, config.shield.shield.bashAfterBlocks + 1, 26);
+    assert(evOf(ev, 'shieldBash', S.id).length === 1, 'shove after ' + config.shield.shield.bashAfterBlocks + ' blocks: ' + ev.map((e) => e.type));
+  });
+
+  test('shield-bearer: flank him (or come from behind) and the hit lands; break his posture for a deathblow', () => {
+    for (const ang of [100, 180]) {
+      const { sim, S } = shieldSim(ang);
+      const ev = run(sim, 20, (i) => (i === 0 ? press('attack') : idle()));
+      assert(evOf(ev, 'bossHit', S.id).length === 1 && !has(ev, 'shieldBlock'), `at ${ang} deg the hit should land: ` + ev.map((e) => e.type));
+    }
+    const { sim, S } = shieldSim(0);
+    S.stats.posture = S.stats.maxPosture - 1;
+    const ev = run(sim, 20, (i) => (i === 0 ? press('attack') : idle()));
+    assert(has(ev, 'postureBreak') && S.state === 'broken', 'shield posture should break: ' + ev.map((e) => e.type));
+    const db = run(sim, 40, (i) => (i === 20 ? press('attack') : idle()));
+    assert(has(db, 'deathblow'), 'deathblow on the broken shield-bearer');
+    run(sim, config.player.deathblow.frames + 30);
+    assert(S.state === 'dead', 'one deathblow kills him: ' + S.state);
+  });
+
   test('watchtower: climb the stairs to the top, walk off the edge and land', () => {
     const sim = level({ bossAI: false });
     for (const e of sim.enemies) { e.perceptive = false; if (e.kind === 'archer') e.state = 'dead'; } // empty tower

@@ -60,7 +60,7 @@ export function attackLow(fig, b) {
   return ATTACK_LOW.sword[BOSS_ANIM[b.moveName] || 'slashR'] ?? 0.25;
 }
 
-const BOSS_ANIM = { slashA: 'slashR', slashB: 'slashL', slashC: 'overhead', lunge: 'slashR', rising: 'rising', overhead: 'overhead', quick: 'slashL', thrust: 'thrust', sweep: 'sweep', delayed: 'overhead', grab: 'grab' };
+const BOSS_ANIM = { jab: 'thrust', jab2: 'thrust', bash: 'thrust', chop: 'overhead', slashA: 'slashR', slashB: 'slashL', slashC: 'overhead', lunge: 'slashR', rising: 'rising', overhead: 'overhead', quick: 'slashL', thrust: 'thrust', sweep: 'sweep', delayed: 'overhead', grab: 'grab' };
 const PLAYER_ANIM = ['slashR', 'slashL', 'overhead'];
 
 function mat(color, extra = {}) {
@@ -113,13 +113,14 @@ export function createFigure(look) {
   torso.add(sheath);
   if (!spear) sheath.add(swordParts.saya.clone()); // the spear has no scabbard
   const bow = look.weapon === 'bow' ? makeBow(armL) : null; // the archer: bow in the left hand
+  const shield = look.shield ? makeShield(armL) : null; // the shield-bearer: tate on the left forearm
 
   root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   root.scale.setScalar(scale);
 
   const tipLocal = new THREE.Vector3(0, 0, spear ? 2.38 : 1.1);
   const baseLocal = new THREE.Vector3(0, 0, spear ? 1.85 : 0.2);
-  const fig = { spear, bow, bowDraw: 0, meleeT: 0, root, body, torso, armR, armL, hand, sword, blade, bladeMat, legs, tipLocal, baseLocal, walkPhase: 0, sheath, sheathed: false, sheathT: 0, hinge: {}, mesh: null };
+  const fig = { spear, bow, shield, bowDraw: 0, meleeT: 0, root, body, torso, armR, armL, hand, sword, blade, bladeMat, legs, tipLocal, baseLocal, walkPhase: 0, sheath, sheathed: false, sheathT: 0, hinge: {}, mesh: null };
   whenFighterReady(() => attachFighterMesh(fig, look));
   return fig;
 }
@@ -159,6 +160,22 @@ function updateBow(fig) {
   u.pos[5] = z; u.string.geometry.attributes.position.needsUpdate = true;
   u.nocked.visible = k > 0.02;
   u.nocked.position.set(0.02, 0, z);
+}
+
+// Tall wooden hand shield (tate) on the left forearm: planks, dark battens, a red crest.
+const shieldParts = (() => {
+  const board = new THREE.BoxGeometry(0.6, 1.05, 0.05);
+  const b1 = new THREE.BoxGeometry(0.64, 0.06, 0.03); b1.translate(0, 0.33, 0.035);
+  const b2 = new THREE.BoxGeometry(0.64, 0.06, 0.03); b2.translate(0, -0.33, 0.035);
+  const crest = new THREE.CylinderGeometry(0.13, 0.13, 0.012, 14); crest.rotateX(Math.PI / 2); crest.translate(0, 0.05, 0.03);
+  return new THREE.Mesh(mergeGeos([board, b1, b2, crest], [0x6e5238, 0x2a2018, 0x2a2018, 0x9a2a20]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }));
+})();
+function makeShield(armL) {
+  const g = new THREE.Group();
+  g.position.set(0.02, -0.05, 0.3); // strapped to the forearm, board facing out along the arm
+  g.add(shieldParts.clone());
+  armL.add(g);
+  return g;
 }
 
 // Shared sword / saya geometry (merged per material: one draw call each).
@@ -419,6 +436,19 @@ export function poseBoss(fig, b, dt = 1 / 60) {
       extra.bodyPitch = 0.6;
       break;
   }
+  if (fig.shield) {
+    // Shield-bearer: the left arm holds the shield square in front while he fights, raises it to
+    // block, shoves it forward in the bash, swings wide when he reels, and lowers it on patrol.
+    const calm = b.state === 'patrol' || b.state === 'dormant';
+    let L;
+    if (calm) L = { lPitch: 1.05, lYaw: 0.15 };
+    else if (b.state === 'block') L = { lPitch: -0.3, lYaw: -0.55 };
+    else if (b.state === 'hitstun' || b.state === 'stagger' || b.state === 'broken' || b.state === 'deathblown' || b.state === 'dead') L = { lPitch: 0.55, lYaw: 0.95 };
+    else if (b.state === 'attack' && b.moveName === 'bash') L = { lPitch: -0.15, lYaw: -0.35 };
+    else L = { lPitch: -0.12, lYaw: -0.5 };
+    if (b.state === 'attack' && b.moveName === 'bash') pose = { ...pose, lean: (pose.lean || 0) + 0.25 };
+    pose = { ...pose, ...L, lBlend: 1 };
+  }
   if (fig.bow) {
     // The archer: sword only while fighting up close; otherwise it stays in the saya and the
     // right hand draws the bow. aim: left arm points at you (bow), right hand pulls to the cheek.
@@ -456,6 +486,7 @@ export function poseBoss(fig, b, dt = 1 / 60) {
   if (b.state === 'dormant' && !fig.sheathed) { setSheathed(fig, true); fig.sheathT = 99; }
   if (b.state === 'dormant' || b.state === 'patrol') pose = sheathe(fig, true, dt, b.state === 'dormant' ? pose : POSES.rest);
   else sheathe(fig, false, dt, pose);
+  if (fig.shield && (b.state === 'dormant' || b.state === 'patrol')) pose = { ...pose, lPitch: 1.05, lYaw: 0.15, lBlend: 1 }; // shield lowered at his side
   applyPose(fig, pose, extra);
   return { trail, glow };
 }

@@ -159,6 +159,10 @@ const EXACT = {
   'boss.sightRange': 'How far he can see you while unaware (metres). The archer is a lookout and sees farther than the guards.',
   'boss.alertedSightRange': 'How far he keeps seeing you once alerted (metres).',
   'boss.leash': 'How far he strays from his post (metres). The archer stays on the tower top.',
+  'boss.shield.frontArc': 'Width of the arc in front of him that his shield covers (degrees). Outside it your hits land.',
+  'boss.shield.postureMult': 'Share of your hit\'s posture damage he still takes when the shield stops it. Higher = his guard breaks sooner.',
+  'boss.shield.bashAfterBlocks': 'After this many of your hits in a row on his shield he shoves you back with it.',
+  'boss.shield.bashPushPosture': 'Posture that shield shove costs you.',
   'boss.bow.minRange': 'Closer than this he stops shooting and draws his blade.',
   'boss.bow.range': 'Farthest distance he shoots from (metres). Walls and buildings block his line.',
   'boss.bow.drawFrames': 'Frames he aims and draws before releasing: the telegraph. The glint shows near the end.',
@@ -220,7 +224,7 @@ export function describeConfig(path, config) {
   let key = path.join('.');
   if (key.startsWith('trainee.')) key = 'boss.' + key.slice(8); // same meaning
   if (key.startsWith('boss2.')) key = 'boss.' + key.slice(6); // phase 2
-  for (const k of ['guard.', 'brute.', 'spear.', 'archer.']) if (key.startsWith(k)) key = 'boss.' + key.slice(k.length);
+  for (const k of ['guard.', 'brute.', 'spear.', 'archer.', 'shield.']) if (key.startsWith(k)) key = 'boss.' + key.slice(k.length);
   let tip = EXACT[key];
   if (!tip) for (const [pat, t] of Object.entries(PATTERNS)) if (match(pat, key.split('.'))) { tip = t; break; }
   // nicer labels for mix-up weights: "branch → slashC"
