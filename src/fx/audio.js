@@ -119,6 +119,9 @@ export const sfx = {
   step() { if (!ctx) return; burst({ dur: 0.12, gain: 0.25, type: 'bandpass', freq: 300, q: 0.7 }); },
   lock() { if (!ctx) return; tone(1200, 1500, 0.06, 0.08, 'sine'); },
   death() { if (!ctx) return; tone(220, 55, 1.6, 0.4, 'sawtooth'); },
+  suspicious() { if (!ctx) return; tone(660, 880, 0.18, 0.12, 'sine'); },
+  alerted() { if (!ctx) return; tone(520, 1040, 0.08, 0.25, 'square'); tone(1040, 1040, 0.25, 0.12, 'triangle', 0.08); burst({ dur: 0.1, gain: 0.3, type: 'highpass', freq: 2000 }); },
+  checkpoint() { if (!ctx) return; partials([[523, 1, 1], [784, 0.7, 1], [1046, 0.5, 0.8]], 2.2, 0.12); partials([[659, 0.8, 1]], 1.8, 0.1, 0.25); },
   grab() { if (!ctx) return; burst({ dur: 0.3, gain: 0.8, type: 'lowpass', freq: 500 }); tone(120, 50, 0.5, 0.7, 'triangle', 0.55); burst({ dur: 0.3, gain: 0.7, type: 'lowpass', freq: 700, when: 0.6 }); },
   paper() { if (!ctx) return; burst({ dur: 0.25, gain: 0.5, type: 'highpass', freq: 2500, q: 0.5 }); burst({ dur: 0.15, gain: 0.3, type: 'bandpass', freq: 1200, when: 0.05 }); },
   wallBreak() {

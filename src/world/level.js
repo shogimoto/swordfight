@@ -83,11 +83,12 @@ export function terrainHeight(x, z) {
 // Raised walkable surfaces: watchtower top, its stairs, the bridge deck.
 export function platforms() {
   const T = LEVEL.tower, r = T.ramp, bx = bridgeX();
-  const deckY = Math.max(terrainHeight(bx, LEVEL.streamZ - 4.5), terrainHeight(bx, LEVEL.streamZ + 4.5)) + 0.15;
+  // the deck meets each bank at that bank's height, with an arch in between
+  const yS = terrainHeight(bx, LEVEL.streamZ - 4.5) + 0.08, yN = terrainHeight(bx, LEVEL.streamZ + 4.5) + 0.08;
   return [
     { x0: T.x - T.half, z0: T.z - T.half, x1: T.x + T.half, z1: T.z + T.half, y0: T.height, y1: T.height, tag: 'tower' },
     { x0: r.x - r.half, z0: r.z0, x1: r.x + r.half, z1: r.z1, y0: 0, y1: T.height, tag: 'stairs' }, // rises along +z
-    { x0: bx - LEVEL.bridgeHalf, z0: LEVEL.streamZ - 4.5, x1: bx + LEVEL.bridgeHalf, z1: LEVEL.streamZ + 4.5, y0: deckY, y1: deckY, arch: 0.5, tag: 'bridge' },
+    { x0: bx - LEVEL.bridgeHalf, z0: LEVEL.streamZ - 4.5, x1: bx + LEVEL.bridgeHalf, z1: LEVEL.streamZ + 4.5, y0: yS, y1: yN, arch: 0.6, tag: 'bridge' },
   ];
 }
 

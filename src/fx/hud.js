@@ -1,5 +1,7 @@
 // DOM HUD: vitality/posture bars, perilous kanji, deathblow marker, banners, frame-data overlay.
 import { config } from '../config.js';
+import { focusEnemy, lockedTarget, deathblowTarget, stealthTarget } from '../combat/targets.js';
+import { isHidden } from '../stealth/perception.js';
 
 
 export function createHud(root) {
@@ -18,6 +20,8 @@ export function createHud(root) {
   <div id="marker"><div class="ring"></div><div class="dot"></div></div>
   <div id="lockdot"></div>
   <div id="banner"></div>
+  <div id="enemy-marks"></div>
+  <div id="hidden">◐ hidden</div>
   <pre id="frames"></pre>
   `;
   const $ = (s) => root.querySelector(s);
@@ -28,7 +32,20 @@ export function createHud(root) {
     name: $('#boss-hud .name'),
     kanji: $('#kanji'), marker: $('#marker'), lockdot: $('#lockdot'), banner: $('#banner'), frames: $('#frames'),
   };
-  let bannerUntil = 0, kanjiUntil = 0;
+  let bannerUntil = 0, kanjiUntil = 0, kanjiId = 0;
+  const marksRoot = $('#enemy-marks'), hiddenEl = $('#hidden');
+  const marks = [];
+  const alertUntil = {};
+  function markFor(i) {
+    while (marks.length <= i) {
+      const m = document.createElement('div');
+      m.className = 'emark';
+      m.innerHTML = '<div class="aw"><span></span></div><div class="mb"><div class="mv"></div><div class="mp"></div></div>';
+      marksRoot.appendChild(m);
+      marks.push({ el: m, aw: m.querySelector('.aw'), awTxt: m.querySelector('.aw span'), mb: m.querySelector('.mb'), mv: m.querySelector('.mv'), mp: m.querySelector('.mp') });
+    }
+    return marks[i];
+  }
 
   function postureStyle(fill, bar, ratio) {
     ratio = Math.min(1, Math.max(0, ratio));
@@ -44,29 +61,70 @@ export function createHud(root) {
       el.banner.className = 'show ' + cls;
       bannerUntil = performance.now() + ms;
     },
-    perilous(sec) { kanjiUntil = performance.now() + sec * 1000; el.kanji.classList.remove('pop'); void el.kanji.offsetWidth; el.kanji.classList.add('pop'); },
+    flagAlert(id) { alertUntil[id] = performance.now() + 1800; },
+    flagLost(id) { alertUntil[id] = 0; },
+    perilous(sec, id = 0) { kanjiId = id; kanjiUntil = performance.now() + sec * 1000; el.kanji.classList.remove('pop'); void el.kanji.offsetWidth; el.kanji.classList.add('pop'); },
     update(sim, project, showFrames) {
-      const p = sim.player, b = sim.boss, now = performance.now();
-      el.bossVit.style.transform = `scaleX(${(b.stats.vitality / b.stats.maxVitality).toFixed(3)})`;
+      const p = sim.player, now = performance.now();
+      // Top bar: the duel opponent, or (in the level) a boss/warden that is fighting you.
+      const f = focusEnemy(sim);
+      const b = sim.mode !== 'level' ? sim.boss : f && (f.kind === 'boss' || f.kind === 'brute') && f.awareness === 'alerted' ? f : null;
+      root.classList.toggle('no-boss', !b);
+      this.updateMarks(sim, project, b, now);
       el.plVit.style.transform = `scaleX(${(p.stats.vitality / p.stats.maxVitality).toFixed(3)})`;
-      postureStyle(el.bossPost, el.bossPostBar, b.stats.posture / b.stats.maxPosture);
       postureStyle(el.plPost, el.plPostBar, p.stats.posture / p.stats.maxPosture);
-      if (el.name.textContent !== b.cfg.name) el.name.textContent = b.cfg.name;
-      el.pips.forEach((pip, i) => { pip.style.display = i < b.cfg.deathblowsToKill ? '' : 'none'; pip.classList.toggle('used', i < b.deathblows); });
-
-      const head = project(b.pos.x, 2.55 + b.pos.y, b.pos.z);
-      const chest = project(b.pos.x, 1.35, b.pos.z);
+      hiddenEl.style.display = sim.mode === 'level' && isHidden(sim) ? 'block' : 'none';
+      const kb = sim.enemies[kanjiId] || sim.boss;
+      const head = project(kb.pos.x, 2.55 + kb.pos.y, kb.pos.z);
       const showK = now < kanjiUntil && head.visible;
       el.kanji.style.display = showK ? 'block' : 'none';
       if (showK) el.kanji.style.transform = `translate(${head.x}px, ${head.y}px) translate(-50%, -100%)`;
-      const broken = b.state === 'broken' && chest.visible;
-      el.marker.style.display = broken ? 'block' : 'none';
-      if (broken) el.marker.style.transform = `translate(${chest.x}px, ${chest.y}px) translate(-50%, -50%)`;
-      el.lockdot.style.display = p.lockOn && !broken && chest.visible ? 'block' : 'none';
-      if (p.lockOn) el.lockdot.style.transform = `translate(${chest.x}px, ${chest.y}px) translate(-50%, -50%)`;
-
+      const victim = deathblowTarget(sim) || stealthTarget(sim, false) || (p.state === 'air' && p.vy < 0 ? stealthTarget(sim, true) : null);
+      const vc = victim && project(victim.pos.x, victim.pos.y + 1.35, victim.pos.z);
+      el.marker.style.display = vc && vc.visible ? 'block' : 'none';
+      if (vc && vc.visible) el.marker.style.transform = `translate(${vc.x}px, ${vc.y}px) translate(-50%, -50%)`;
+      const lt = lockedTarget(sim);
+      const lc = lt && project(lt.pos.x, lt.pos.y + 1.35, lt.pos.z);
+      el.lockdot.style.display = lc && lc.visible && !(vc && vc.visible) ? 'block' : 'none';
+      if (lc) el.lockdot.style.transform = `translate(${lc.x}px, ${lc.y}px) translate(-50%, -50%)`;
       if (bannerUntil && now > bannerUntil) { el.banner.className = ''; bannerUntil = 0; }
+      this.updateFrames(sim, showFrames, b || f || sim.boss);
+      if (!b) return;
+      el.bossVit.style.transform = `scaleX(${(b.stats.vitality / b.stats.maxVitality).toFixed(3)})`;
+      el.plVit.style.transform = `scaleX(${(p.stats.vitality / p.stats.maxVitality).toFixed(3)})`;
+      postureStyle(el.bossPost, el.bossPostBar, b.stats.posture / b.stats.maxPosture);
+      if (el.name.textContent !== b.cfg.name) el.name.textContent = b.cfg.name;
+      el.pips.forEach((pip, i) => { pip.style.display = i < b.cfg.deathblowsToKill ? '' : 'none'; pip.classList.toggle('used', i < b.deathblows); });
 
+    },
+    updateMarks(sim, project, topBarEnemy, now) {
+      const p = sim.player;
+      let n = 0;
+      for (const e of sim.enemies) {
+        if (e.state === 'dead' || e === topBarEnemy || sim.mode !== 'level') continue;
+        const d = Math.hypot(e.pos.x - p.pos.x, e.pos.z - p.pos.z);
+        if (d > 32) continue;
+        const sc = project(e.pos.x, e.pos.y + 2.35 * (e.kind === 'brute' ? 1.25 : 1), e.pos.z);
+        if (!sc.visible) continue;
+        const m = markFor(n++);
+        m.el.style.display = 'block';
+        m.el.style.transform = `translate(${sc.x}px, ${sc.y}px) translate(-50%, -100%)`;
+        const alerted = e.awareness === 'alerted';
+        const flash = (alertUntil[e.id] || 0) > now;
+        if (alerted && flash) { m.aw.className = 'aw alert'; m.awTxt.textContent = '!'; m.aw.style.setProperty('--fill', 1); }
+        else if (!alerted && e.meter > 0.02 && e.state !== 'dormant') { m.aw.className = 'aw sus'; m.awTxt.textContent = '?'; m.aw.style.setProperty('--fill', Math.min(1, e.meter).toFixed(2)); }
+        else m.aw.className = 'aw off';
+        const showBars = alerted && !flash && e.state !== 'dormant';
+        m.mb.style.display = showBars ? 'block' : 'none';
+        if (showBars) {
+          m.mv.style.transform = `scaleX(${(e.stats.vitality / e.stats.maxVitality).toFixed(3)})`;
+          m.mp.style.transform = `scaleX(${Math.min(1, e.stats.posture / e.stats.maxPosture).toFixed(3)})`;
+        }
+      }
+      for (let i = n; i < marks.length; i++) marks[i].el.style.display = 'none';
+    },
+    updateFrames(sim, showFrames, b) {
+      const p = sim.player;
       el.frames.style.display = showFrames ? 'block' : 'none';
       if (showFrames) {
         const m = b.moveName ? b.cfg.moves[b.moveName] : null;
@@ -78,7 +136,8 @@ export function createHud(root) {
           `  vit ${p.stats.vitality.toFixed(0)}  posture ${p.stats.posture.toFixed(1)}/${p.stats.maxPosture}\n` +
           `BOSS ${b.state}${b.moveName ? ' ' + b.moveName + ' ' + phase : ''}  t=${b.t}\n` +
           `  vit ${b.stats.vitality.toFixed(0)}  posture ${b.stats.posture.toFixed(1)}/${b.stats.maxPosture}  phase ${b.phase}\n` +
-          `  turtle ${b.turtle.toFixed(2)}  blockStreak ${b.blockStreak}  spam ${b.attackPresses.length}`;
+          `  turtle ${b.turtle.toFixed(2)}  blockStreak ${b.blockStreak}  spam ${b.attackPresses.length}\n` +
+          `  awareness ${b.awareness}  meter ${b.meter.toFixed(2)}  unseen ${b.unseen}`;
       }
     },
   };

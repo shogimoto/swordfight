@@ -24,6 +24,7 @@ export function createTrail(scene, color = 0xffffff, samples = 14) {
   scene.add(mesh);
   const hist = [];
   return {
+    dispose() { scene.remove(mesh); geo.dispose(); mat.dispose(); },
     push(base, tip, on) {
       if (on) hist.unshift({ b: base.clone(), t: tip.clone(), life: 1 });
       for (const h of hist) h.life -= on ? 0.07 : 0.2;

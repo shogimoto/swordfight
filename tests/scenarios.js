@@ -456,6 +456,18 @@ export function scenarios(api) {
     assert(air && sim.player.pos.y < 0.2, 'should fall and land: y=' + sim.player.pos.y.toFixed(2));
   });
 
+  test('bridge: walking the path crosses the stream on the deck', () => {
+    const sim = level({ bossAI: false });
+    for (const e of sim.enemies) e.perceptive = false;
+    const bx = -6.5;
+    place(sim.player, bx, -118);
+    run(sim, 3);
+    let minY = Infinity;
+    run(sim, 200, (i, s) => { minY = Math.min(minY, s.player.pos.y); return makeInput({ moveY: 1, moveX: (s.player.pos.x - bx) * 0.5 }); });
+    assert(sim.player.pos.z > -104, 'should get across: z=' + sim.player.pos.z.toFixed(1));
+    assert(minY > -1.0, 'should stay on the deck, not drop into the channel: minY=' + minY.toFixed(2));
+  });
+
   test('level determinism: same seed + inputs = identical state', () => {
     function replay() {
       const sim = createSim({ mode: 'level', seed: 4 });

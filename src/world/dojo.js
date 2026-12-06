@@ -134,9 +134,13 @@ export function buildDojo(scene) {
     pool.rotation.x = -Math.PI / 2; pool.position.set(x0 + 4.2, 0.012, z);
     scene.add(pool);
   }
-  // front wall with a door
-  box(W, H, 0.3, plasterMat, cx, H / 2, z0 - 0.15, scene);
-  box(2.4, 2.6, 0.1, new THREE.MeshStandardMaterial({ color: 0x3a2618 }), cx, 1.3, z0 + 0.02, scene);
+  // front wall with a doorway (open in the full level until the boss fight starts)
+  const dw = 1.3;
+  box(cx - dw - x0, H, 0.3, plasterMat, (x0 + cx - dw) / 2, H / 2, z0 - 0.15, scene);
+  box(x1 - cx - dw, H, 0.3, plasterMat, (x1 + cx + dw) / 2, H / 2, z0 - 0.15, scene);
+  box(dw * 2, H - 2.7, 0.3, plasterMat, cx, 2.7 + (H - 2.7) / 2, z0 - 0.15, scene);
+  const door = box(dw * 2, 2.7, 0.12, new THREE.MeshStandardMaterial({ map: shojiTex, color: 0xb8a88a, roughness: 0.9 }), cx, 1.35, z0 - 0.15, scene);
+  let doorTarget = 0, doorX = 0;
   // scroll on the front wall
   const scroll = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 2.2), new THREE.MeshStandardMaterial({ map: canvasTex(64, 160, (g, w, h) => { g.fillStyle = '#e8dcc0'; g.fillRect(0, 0, w, h); g.fillStyle = '#1a1410'; g.font = 'bold 40px serif'; g.textAlign = 'center'; g.fillText('心', w / 2, 60); g.fillText('剣', w / 2, 120); }) }));
   scroll.position.set(cx + 4, 2.2, z0 + 0.02);
@@ -247,6 +251,7 @@ export function buildDojo(scene) {
 
   return {
     moon,
+    setDoor(s) { doorTarget = s === 'open' ? 2.5 : 0; if (s === 'open') doorX = 2.5; },
     breakWall(impactAt) {
       if (broken) return;
       broken = true;
@@ -283,8 +288,14 @@ export function buildDojo(scene) {
       }
       return null;
     },
-    update(dt, t) {
+    update(dt, t, focus) {
       wind.value = t;
+      doorX += (doorTarget - doorX) * Math.min(1, dt * 6);
+      door.position.x = cx - doorX;
+      if (focus) { // keep the moon's shadow map centred on the action
+        moon.target.position.set(focus.x, 0, focus.z);
+        moon.position.set(focus.x - 16, 20, focus.z + 12);
+      }
       for (const c of chunks) {
         if (!c.live) continue;
         c.vel.y -= 14 * dt;

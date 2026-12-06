@@ -25,7 +25,7 @@ function mat(color, extra = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.8, metalness: 0.0, ...extra });
 }
 
-export function createFigure({ robe, trim, skin = 0xc9a888, scale = 1, hat = false, scarf = null }) {
+export function createFigure({ robe, trim, skin = 0xc9a888, scale = 1, hat = false, scarf = null, strawHat = false }) {
   const root = new THREE.Group();
   const body = new THREE.Group(); // lean/crouch
   root.add(body);
@@ -55,6 +55,11 @@ export function createFigure({ robe, trim, skin = 0xc9a888, scale = 1, hat = fal
     knot.position.set(0, 0.88, -0.05);
     knot.rotation.x = -0.6;
     torso.add(knot);
+  }
+  if (strawHat) {
+    const sh = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.22, 14), mat(0xb59a5e));
+    sh.position.y = 0.92;
+    torso.add(sh);
   }
   if (scarf) {
     const s = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.06, 6, 12), mat(scarf));
@@ -216,8 +221,8 @@ export function posePlayer(fig, p, alphaPos) {
 }
 
 export function poseBoss(fig, b) {
-  const walk = b.state === 'approach' || b.state === 'strafe';
-  if (walk) fig.walkPhase += b.state === 'approach' ? 0.2 : 0.14;
+  const walk = b.state === 'approach' || b.state === 'strafe' || b.walking > 0;
+  if (walk) fig.walkPhase += b.state === 'approach' ? 0.2 : b.walking > 0 && b.walking < 1.6 ? 0.11 : 0.14;
   const legs = walk ? [Math.sin(fig.walkPhase) * 0.6, -Math.sin(fig.walkPhase) * 0.6] : [0, 0];
   let pose = POSES.rest, extra = { legs }, trail = false, glow = 0;
   switch (b.state) {
@@ -231,6 +236,14 @@ export function poseBoss(fig, b) {
     }
     case 'block':
       pose = POSES.guard;
+      break;
+    case 'dormant': // kneeling in meditation
+      pose = { ...POSES.rest, crouch: 0.7, pitch: 0.9, yaw: -0.2, lean: 0.05 };
+      extra.legs = [1.5, 1.5];
+      break;
+    case 'investigate':
+    case 'search':
+      pose = mix(POSES.rest, POSES.guard, 0.5);
       break;
     case 'throw': {
       const k = b.t / Math.max(1, b.stun);

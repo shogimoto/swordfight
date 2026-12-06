@@ -14,25 +14,27 @@
 <button id="tweak-btn" title="Tweak config (Tab / F2)">⚙ Tweak</button>
 <div id="overlay">
   <div class="card">
-    <h1>道場 <span>Dojo · duel arena</span></h1>
+    <h1>道場 <span>Dojo</span></h1>
     <div class="opps">
-      <button data-opp="trainee"><b>1 · Training partner</b><span>Slow, telegraphed, few mix-ups. One deathblow.</span></button>
-      <button data-opp="boss"><b>2 · Kuroba Sōen</b><span>The phase-1 boss. Two deathblows.</span></button>
+      <button data-opp="level"><b>1 · The path to the dojo</b><span>Hillside, guards, stealth, the courtyard warden, then the boss.</span></button>
+      <button data-opp="boss"><b>2 · Boss duel</b><span>Straight to Kuroba Sōen. Two deathblows.</span></button>
+      <button data-opp="trainee"><b>3 · Training partner</b><span>Slow, telegraphed, few mix-ups.</span></button>
     </div>
     <label class="easy"><input type="checkbox" id="easy"> <b>Easy mode</b> <span>wider deflect window, slower wind-ups, softer posture damage</span></label>
-    <p class="click">Pick an opponent · or click anywhere to continue</p>
+    <p class="click">Pick a mode · or click anywhere to continue</p>
     <div class="cols">
       <div><h3>Keyboard + mouse</h3>
         <p><b>WASD</b> move <i>(ZQSD on AZERTY: keys go by position)</i> · <b>Mouse</b> look<br><b>Left click</b> / J attack<br><b>Right click</b> / K deflect (hold to block)<br><b>Shift</b> / L dodge · <b>Space</b> jump<br><b>Ctrl</b> / C crouch · <b>Q</b> / middle click lock-on</p></div>
       <div><h3>Gamepad</h3>
         <p><b>RB/R1</b> attack · <b>LB/L1</b> deflect<br><b>B/Circle</b> dodge · <b>A/Cross</b> jump<br><b>R3</b> lock-on · <b>L3</b> crouch<br><b>Back</b> restart · <b>Start</b> pause</p></div>
     </div>
-    <p class="small"><b>R</b> restart · <b>Esc</b> then <b>1</b>/<b>2</b> switch opponent, <b>E</b> easy mode · <b>T</b> frame-data overlay · <b>Tab</b> / <b>F2</b> tweak config · <b>H</b> help</p>
+    <p class="small"><b>R</b> restart (from the shrine once you've rested) · <b>Esc</b> then <b>1</b>/<b>2</b>/<b>3</b> pick a mode, <b>E</b> easy mode · <b>T</b> frame-data overlay · <b>Tab</b> / <b>F2</b> tweak config · <b>H</b> help</p>
   </div>
 </div>
 <div id="help" class="hidden">
   <b>Counters</b>: 危 thrust → dodge <i>toward</i> him (mikiri) or perfect deflect · 危 sweep → jump, then jump again to kick his head · 危 grab (phase 2) → dodge sideways or back.<br>
-  Break his posture (deflects, mikiri, kicks) → press attack on the red marker for a deathblow. Two deathblows win.
+  Break his posture (deflects, mikiri, kicks) → press attack on the red marker for a deathblow.<br>
+  <b>Stealth</b>: crouch (Ctrl/C) in tall grass to hide · ? = suspicious, ! = alerted · attack from behind an unaware or suspicious enemy, or while falling onto him from above, for a stealth deathblow · the shrine is a checkpoint.
 </div>
 <script type="module" src="./src/main.js"></script>
 </body>

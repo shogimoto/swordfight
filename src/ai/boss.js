@@ -90,7 +90,7 @@ function beginMove(sim, b, name) {
   b.state = 'attack';
   b.t = 0;
   const m = b.cfg.moves[name];
-  sim.events.push({ type: 'bossMove', move: name, perilous: m.perilous || null, startup: m.startup });
+  sim.events.push({ type: 'bossMove', id: b.id, kind: b.kind, move: name, perilous: m.perilous || null, startup: m.startup });
 }
 
 export function startString(sim, b, name) {

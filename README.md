@@ -15,13 +15,16 @@ npm test             # Node replay tests + headless Playwright harness on the bu
 | --- | --- | --- |
 | `src/config.js` | **Every tunable value** (frames @ 60 Hz, m/s, degrees) | Add new values here, never hard-code timings |
 | `src/core/` | `sim.js` deterministic 60 Hz step, `loop.js` fixed-timestep loop, `inputFrame.js`, `inputBuffer.js`, `devices.js` (KBM + gamepad), `rng.js`, `math.js` | Sim never touches DOM/Three/wall-clock/`Math.random` |
-| `src/combat/` | `difficulty.js` Easy-mode preset, `stats.js` posture/vitality, `player.js` player state machine, `hits.js` hit detection + resolution (deflect, mikiri, jump-kick, deathblow) | Guards (Milestone 3) should reuse `stats.js` + the `hits.js` pattern |
-| `src/ai/` | `boss.js` boss state machine, attack strings, weighted choice, turtle/spam meters, phase switch (`config.boss2`), grab/throw | Opponents are data: `config.boss`, `config.boss2`, `config.trainee` |
-| `src/world/` | `collision.js` (pure: walkable rectangles from `config.arena`, pillars, rocks, camera ray), `dojo.js` (dojo interior, breakable back wall, veranda + garden) | Outdoor level (M3) adds regions to `config.arena`; keep collision data pure |
+| `src/combat/` | `targets.js` (focus / lock-on / deathblow / stealth-kill targets), `difficulty.js` Easy-mode preset, `stats.js` posture/vitality, `player.js` player state machine, `hits.js` hit detection + resolution (deflect, mikiri, jump-kick, deathblow) | Guards (Milestone 3) should reuse `stats.js` + the `hits.js` pattern |
+| `src/ai/` | `boss.js` duel state machine shared by every enemy (boss, guards, warden, trainee), attack strings, weighted choice, turtle/spam meters, phase switch (`config.boss2`), grab/throw | Opponents are data: `config.boss`, `config.boss2`, `config.trainee`, `config.guard`, `config.brute` |
+| `src/world/` | `level.js` (pure: layout, noise terrain, platforms, collision data per mode), `collision.js` (pure: walls, obstacles, camera ray, line of sight), `dojo.js` (dojo, breakable back wall, garden), `outdoor.js` (terrain, stream + bridge, walls, watchtower, shrine, grass, pines, leaves) | Keep sim-side data in `level.js`; renderers read it |
 | `src/fx/` | `characters.js` primitive fighters + procedural poses, `trail.js`, `sparks.js`, `screen.js` (flash, vignette, shockwave), `camera.js`, `hud.js`, `audio.js` (Web Audio synth, ambience, phase-2 drums) | Render-only; reads sim state + events |
-| `src/stealth/` | Empty (Milestone 3) | |
+| `src/stealth/` | `perception.js`: vision cones, grass hiding, hearing, awareness meter, alert/shout, lose track, patrol/investigate/search | Tunables in `config.stealth` |
 | `src/ui/` | `tweak.js` live config panel | |
 | `tests/` | `scenarios.js` replay scenarios (self-contained), `run-node.mjs`, `run-browser.mjs` | Add a scenario for every new timing rule |
+
+### Modes
+`createSim({ mode: 'duel', opponent: 'boss' | 'trainee' })` is the dojo arena from Milestones 1–2. `createSim({ mode: 'level', spawnAt: null | 'shrine' })` is the whole slice: hillside path, stream and bridge, compound with three guards and a watchtower, shrine checkpoint, courtyard warden, then the dojo boss (the door seals when you walk in).
 
 ### Simulation contract
 - `stepSim(sim, input)` advances exactly one 1/60 s frame and returns the events emitted (`perfectDeflect`, `block`, `playerHit`, `mikiri`, `deathblow`, …). Rendering/audio react to events only.

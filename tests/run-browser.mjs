@@ -30,7 +30,7 @@ page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('request', (r) => { if (!r.url().startsWith('file:') && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) external.push(r.url()); });
 
-await page.goto(pathToFileURL(file).href + '?defaults');
+await page.goto(pathToFileURL(file).href + '?defaults&mode=boss');
 await page.waitForFunction(() => window.__dojo && window.__dojo.game, null, { timeout: 15000 });
 
 // --- replay scenarios inside the page ---------------------------------------
@@ -76,6 +76,14 @@ ok('screenshot -> test-results/arena.png');
 // renderer is drawing the scene
 const info = await page.evaluate(() => ({ calls: window.__dojo.renderer.info.render.calls, tris: window.__dojo.renderer.info.render.triangles }));
 info.calls > 20 && info.tris > 1000 ? ok(`renderer draws (${info.calls} calls, ${info.tris} tris)`) : fail('renderer draws', JSON.stringify(info));
+
+// --- full level loads and renders ----------------------------------------------
+await page.goto(pathToFileURL(file).href + '?defaults&mode=level&autostart');
+await page.waitForFunction(() => window.__dojo && window.__dojo.game && window.__dojo.game.sim.mode === 'level', null, { timeout: 15000 });
+await page.waitForTimeout(1200);
+const lv = await page.evaluate(() => ({ enemies: window.__dojo.game.sim.enemies.length, frame: window.__dojo.game.sim.frame }));
+lv.enemies >= 4 && lv.frame > 20 ? ok(`level mode runs (${lv.enemies} enemies)`) : fail('level mode runs', JSON.stringify(lv));
+await page.screenshot({ path: resolve(outDir, 'level.png') });
 
 // --- errors & network --------------------------------------------------------
 external.length === 0 ? ok('no external requests') : fail('no external requests', external.join(', '));
