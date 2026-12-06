@@ -134,6 +134,8 @@ function sprayKill(e) {
   v.flashT = config.fx.enemyFlash.duration;
 }
 const tmpDir = new THREE.Vector3();
+const threat = { low: 0 }; // 0..1: how low the incoming attack is (player guard pose)
+window.__dojo.threat = threat;
 function handleEvent(e) {
   const sim = state.sim;
   state.counts[e.type] = (state.counts[e.type] || 0) + 1;
@@ -203,11 +205,12 @@ const loop = createLoop({
     state.time += dt;
     lerpBody(playerFig, p);
     const calm = sim.mode === 'level' && !sim.enemies.some((e) => e.awareness === 'alerted' && e.state !== 'dead' && e.state !== 'dormant');
-    const pp = posePlayer(playerFig, p, { calm: calm && !p.lockOn, dt });
+    const pp = posePlayer(playerFig, p, { calm: calm && !p.lockOn, dt, guardLow: threat.low });
     bladeWorld(playerFig, tmpA, tmpB); playerTrail.push(tmpA, tmpB, pp.trail);
     if (p.state === 'attack') slashDir.subVectors(tmpB, lastTip); // tip velocity this frame = slash direction
     lastTip.copy(tmpB);
     if (pp.trail) cutScreen(tmpB);
+    let threatD = 7, threatH = null;
     for (const v of enemyViews) {
       const e = v.e;
       const near = Math.abs(e.pos.z - p.pos.z) < 70;
@@ -222,8 +225,16 @@ const loop = createLoop({
         v.fig.mesh.material.emissive.setRGB(k, k, k);
       }
       bladeWorld(v.fig, tmpA, tmpB); v.trail.push(tmpA, tmpB, bp.trail);
+      // the nearest attacking enemy's weapon height sets how low your guard sits (next frame)
+      if (e.state === 'attack') {
+        const dd = Math.hypot(e.pos.x - p.pos.x, e.pos.z - p.pos.z);
+        if (dd < threatD) { threatD = dd; threatH = tmpB.y - p.pos.y; }
+      }
       if (bp.trail) cutScreen(tmpB);
     }
+    // weapon tip at 1.0 m or lower -> full low guard; 1.6 m or higher -> the normal high guard
+    if (threatH !== null) threat.low = Math.min(1, Math.max(0, (1.6 - threatH) / 0.6));
+    else if (p.state !== 'guard' && p.state !== 'blockstun' && p.state !== 'deflectstun') threat.low = 0;
     sparks.update(dt);
     blood.update(dt);
     dojo.update(dt, state.time, playerFig.root.position);

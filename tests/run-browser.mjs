@@ -273,6 +273,17 @@ await page.waitForFunction(() => window.__dojo && window.__dojo.game.sim && wind
 const sp = await page.evaluate(() => { const v = window.__dojo.enemyViews()[0]; return { kind: window.__dojo.game.sim.boss.kind, spear: !!v.fig.spear, tip: v.fig.tipLocal.z, btn: !!document.querySelector('[data-opp="spear"]') }; });
 sp.kind === 'spear' && sp.spear && sp.tip > 2 && sp.btn ? ok('spear fighter: duel mode 4 with a long spear') : fail('spear mode', JSON.stringify(sp));
 
+// --- guard height follows the incoming weapon: low for her spear, high for the master's overhead --
+const guardLow = async (mode, str, wait) => {
+  await page.goto(pathToFileURL(file).href + `?defaults&mode=${mode}&autostart`);
+  await page.waitForFunction(() => window.__dojo && window.__dojo.game.sim && window.__dojo.game.sim.frame > 5 && window.__dojo.enemyViews()[0]?.fig.mesh, null, { timeout: 15000 });
+  await page.evaluate((s) => { const d = window.__dojo, sim = d.game.sim; sim.bossAI = false; sim.player.pos.z = sim.player.prev.z = -1.5; sim.boss.pos.z = sim.boss.prev.z = 1.5; d.forceBossString(sim, s, 'stop'); }, str);
+  await page.waitForFunction((w) => window.__dojo.game.sim.boss.t >= w || window.__dojo.game.sim.boss.state !== 'attack', wait, { timeout: 10000 }).catch(() => {});
+  return page.evaluate(() => window.__dojo.threat.low);
+};
+const lowSpear = await guardLow('spear', 'pokes', 12), lowSword = await guardLow('boss', 'cleave', 28);
+lowSpear > 0.6 && lowSword < 0.3 ? ok(`guard height follows the attack (spear jab ${lowSpear.toFixed(2)}, overhead ${lowSword.toFixed(2)})`) : fail('guard height', JSON.stringify({ lowSpear, lowSword }));
+
 // --- errors & network --------------------------------------------------------
 external.length === 0 ? ok('no external requests') : fail('no external requests', external.join(', '));
 const realErrors = errors.filter((e) => !/pointer ?lock/i.test(e));

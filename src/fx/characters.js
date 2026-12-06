@@ -17,6 +17,9 @@ const POSES = {
   // Neutral arm used as a base by one-off state poses (hit reactions, dodge, kicks); no wrist turn.
   neutral: { yaw: -0.45, pitch: -0.55, reach: 0.0, lean: 0.0, twist: 0.0, crouch: 0 },
   guard:   { yaw: 0.55, pitch: -0.95, reach: 0.05, lean: 0.05, twist: 0.25, crouch: 0.05 },
+  // Low guard: blade angled forward and down across the body, to meet a spear point or a low cut.
+  // The player's guard blends toward it by the height of the incoming weapon (see posePlayer).
+  guardLow:{ yaw: 0.6, pitch: 0.2, reach: 0.12, lean: 0.14, twist: 0.3, crouch: 0.22, wrist: 0.15 },
   slashR:  { wind: { yaw: -2.0, pitch: -0.7, reach: -0.1, lean: -0.05, twist: -0.6 }, end: { yaw: 1.5, pitch: -0.05, reach: 0.15, lean: 0.18, twist: 0.6 } },
   slashL:  { wind: { yaw: 1.7, pitch: -0.9, reach: -0.1, lean: -0.05, twist: 0.6 }, end: { yaw: -1.6, pitch: 0.1, reach: 0.15, lean: 0.18, twist: -0.55 } },
   overhead:{ wind: { yaw: -0.15, pitch: -2.5, reach: -0.2, lean: -0.15, twist: 0.0 }, end: { yaw: 0.05, pitch: 0.75, reach: 0.25, lean: 0.35, twist: 0.0 } },
@@ -219,7 +222,10 @@ function sheathe(fig, calm, dt, pose) {
 }
 
 // Returns { pose, trail: bool, glow: 0..1 }
-export function posePlayer(fig, p, { calm = false, dt = 1 / 60 } = {}) {
+// guardLow: 0 = the incoming weapon is high (or none), 1 = it comes in low (spear thrust at hip
+// height); the guard pose eases toward that height so the blade meets the attack.
+export function posePlayer(fig, p, { calm = false, dt = 1 / 60, guardLow = 0 } = {}) {
+  fig.guardLow = (fig.guardLow || 0) + (guardLow - (fig.guardLow || 0)) * Math.min(1, dt * 14);
   const c = config.player;
   const walk = p.moveAmount > 0.05 && (p.state === 'free' || p.state === 'guard');
   if (walk) fig.walkPhase += 0.22 * p.moveAmount;
@@ -233,8 +239,10 @@ export function posePlayer(fig, p, { calm = false, dt = 1 / 60 } = {}) {
       break;
     }
     case 'guard': case 'blockstun': case 'deflectstun': {
-      pose = POSES.guard;
-      if (p.state !== 'guard') pose = mix(POSES.guard, { ...POSES.guard, pitch: -1.3, reach: -0.1, lean: -0.15 }, 1 - p.t / Math.max(1, p.stun));
+      const g = mix(POSES.guard, POSES.guardLow, fig.guardLow);
+      pose = g;
+      // blade knocked back (up and toward you) by the impact, settling over the stun
+      if (p.state !== 'guard') pose = mix(g, { ...g, pitch: g.pitch - 0.35, reach: -0.1, lean: g.lean - 0.2 }, 1 - p.t / Math.max(1, p.stun));
       break;
     }
     case 'dodge': {
