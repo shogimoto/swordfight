@@ -135,6 +135,29 @@ export function scenarios(api) {
     assert(!has(ev, 'mikiri'), 'back step must not mikiri');
   });
 
+  test('mikiri punish: an attack pressed during the counter lands while the enemy still staggers', () => {
+    for (const opp of ['boss', 'spear']) {
+      const gap = opp === 'spear' ? 4.2 : 3.4;
+      const mk = () => { const s = createSim({ bossAI: false, player: [0, -gap / 2], boss: [0, gap / 2], opponent: opp }); s.player.yaw = 0; s.boss.yaw = Math.PI; return s; };
+      const probe = mk();
+      forceBossString(probe, 'thrust', 'stop');
+      let H = -1;
+      for (let i = 0; i < 200 && H < 0; i++) if (has(step(probe, idle()), 'playerHit')) H = i;
+      const sim = mk();
+      forceBossString(sim, 'thrust', 'stop');
+      let M = -1;
+      const ev = run(sim, H + 90, (i, s) => {
+        if (i === H - 3) return press('dodge', { moveY: 1 });
+        if (s.player.state === 'mikiri' && M < 0) M = i;
+        return M >= 0 && i === M + 3 ? press('attack') : idle(); // mashed early in the counter
+      });
+      assert(has(ev, 'mikiri'), opp + ': mikiri');
+      const hit = ev.find((e) => e.type === 'bossHit');
+      const stag = ev.filter((e) => e.type === 'mikiri')[0];
+      assert(hit && hit.frame - stag.frame < config[opp].staggerFrames, `${opp}: punish should land inside the stagger (${hit ? hit.frame - stag.frame : 'no hit'} vs ${config[opp].staggerFrames})`);
+    }
+  });
+
   test('perilous sweep: jump clears it, a second jump kicks; guarding gets you hit', () => {
     const gap = 2.4;
     const H = hitFrame('sweep', gap);

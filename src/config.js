@@ -83,7 +83,8 @@ export const config = {
     mikiri: {
       window: 14, // a forward step's first N frames convert a perilous thrust into a mikiri counter
       postureDmg: 55,
-      frames: 48,
+      frames: 30, // length of the counter animation (you are invulnerable); she staggers for staggerFrames
+      attackFrom: 14, // from this frame of the counter an attack press (also one made earlier in it) strikes at once
     },
     jump: {
       velocity: 7.2,

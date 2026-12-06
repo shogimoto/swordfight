@@ -54,6 +54,7 @@ const EXACT = {
   'player.mikiri.window': 'First N frames of a forward step that turn a perilous thrust into a mikiri counter. Higher = easier mikiri.',
   'player.mikiri.postureDmg': 'Posture damage a mikiri deals to him.',
   'player.mikiri.frames': 'How long your mikiri animation lasts.',
+  'player.mikiri.attackFrom': 'Frame of the mikiri counter from which an attack press cuts it short and strikes, while she is still staggered (your punish window). Presses made earlier in the counter are kept.',
   'player.jump.velocity': 'Jump strength (height).',
   'player.jump.gravity': 'Fall speed. Higher = snappier, shorter jumps.',
   'player.jump.airControl': 'How much you can steer in the air (fraction of run speed).',

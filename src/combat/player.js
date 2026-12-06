@@ -287,11 +287,22 @@ export function updatePlayer(sim, input) {
       if (p.t >= p.stun) { setState(p, 'free'); }
       break;
     }
+    case 'mikiri': {
+      // Punish window: an attack pressed at any point of the counter is kept and comes out as soon
+      // as the counter can be cancelled (mikiri.attackFrom), while she is still staggered.
+      if (consume(buf, 'attack', f)) p.mikiriAttack = true;
+      if (p.t >= c.mikiri.attackFrom && p.mikiriAttack) {
+        p.mikiriAttack = false;
+        if (canDeathblow(sim, p)) startDeathblow(sim, p); else startAttack(sim, p, 0);
+        break;
+      }
+      if (p.t >= p.stun) { p.mikiriAttack = false; setState(p, 'free'); tryGroundActions(sim, p, mv); }
+      break;
+    }
     case 'land':
     case 'hitstun':
     case 'guardbroken':
     case 'recoil':
-    case 'mikiri':
     case 'stealthKill':
     case 'deathblow': {
       const victim = sim.enemies[p.targetId];
