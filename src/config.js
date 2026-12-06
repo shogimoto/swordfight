@@ -170,6 +170,8 @@ export const config = {
       playerPostureTakenMult: 0.6, // posture you take from blocks, deflects and hits
       bossPostureTakenMult: 1.3, // posture he takes from your deflects, counters and hits
       attackChanceMult: 0.75, // he attacks less often
+      vitalityRegenDelay: 300, // frames without taking damage before your health starts refilling (300 = 5 s)
+      vitalityRegenPerSecond: 8, // health refilled per second once it starts
     },
   },
 

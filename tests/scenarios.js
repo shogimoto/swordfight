@@ -485,6 +485,24 @@ export function scenarios(api) {
     assert(best < 3, 'should reach you: closest ' + best.toFixed(1));
   });
 
+  test('easy mode: health refills after a calm spell; normal mode does not', () => {
+    const E = config.difficulty.easy;
+    const easy = createSim({ difficulty: 'easy', bossAI: false });
+    easy.player.stats.vitality = 40;
+    run(easy, E.vitalityRegenDelay - 2);
+    assert(easy.player.stats.vitality === 40, 'no refill before the delay: ' + easy.player.stats.vitality);
+    run(easy, 62);
+    assert(easy.player.stats.vitality > 40 + E.vitalityRegenPerSecond * 0.9, 'refills after the delay: ' + easy.player.stats.vitality.toFixed(1));
+    const before = easy.player.stats.vitality;
+    easy.player.stats.vitality -= 10; // took a hit: the timer starts over
+    run(easy, 60);
+    assert(easy.player.stats.vitality === before - 10, 'a hit restarts the delay');
+    const normal = createSim({ bossAI: false });
+    normal.player.stats.vitality = 40;
+    run(normal, E.vitalityRegenDelay + 120);
+    assert(normal.player.stats.vitality === 40, 'normal mode never refills');
+  });
+
   test('level determinism: same seed + inputs = identical state', () => {
     function replay() {
       const sim = createSim({ mode: 'level', seed: 4 });

@@ -101,6 +101,8 @@ const EXACT = {
   'difficulty.easy.playerPostureTakenMult': 'Easy mode: posture you take from blocks, deflects and hits is multiplied by this.',
   'difficulty.easy.bossPostureTakenMult': 'Easy mode: posture he takes from your deflects, counters and hits is multiplied by this.',
   'difficulty.easy.attackChanceMult': 'Easy mode: his attack chance is multiplied by this (lower = more breathing room).',
+  'difficulty.easy.vitalityRegenDelay': 'Easy mode: frames without taking damage before your health starts refilling on its own (60 = 1 s).',
+  'difficulty.easy.vitalityRegenPerSecond': 'Easy mode: how much health refills per second once it starts (max health is 100).',
   'boss.patrolSpeed': 'Walking speed on his rounds while unaware.',
   'stealth.sightRange': 'How far an unaware enemy can see you (metres).',
   'stealth.sightAngle': 'Width of his vision cone in degrees. Outside it he cannot see you (until alerted).',

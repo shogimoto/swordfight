@@ -98,11 +98,24 @@ export function stepSim(sim, input) {
   collideWorld(p, config.player.radius, sim.world);
   for (const e of sim.enemies) if (e.state !== 'dead') { collideWorld(e, e.cfg.radius, sim.world); e.pos.y = ground(sim, e); }
   settlePlayer(sim, p);
+  regenPlayer(sim, p);
   if (sim.mode === 'level') levelTriggers(sim);
   return drain(sim);
 }
 
 // Keep the player on the ground, or start a fall when he walks off a ledge.
+// Easy mode: after a while without taking damage, your health refills on its own (sim-side, so it
+// is deterministic and shows up in replays). Not while dead or being finished off.
+function regenPlayer(sim, p) {
+  const m = sim.mods;
+  const v = p.stats.vitality;
+  if (p.lastVit === undefined || v < p.lastVit) p.calmFrames = 0; else p.calmFrames++;
+  if (m.vitalityRegenPerSecond > 0 && p.state !== 'dead' && v > 0 && v < p.stats.maxVitality && p.calmFrames >= m.vitalityRegenDelay) {
+    p.stats.vitality = Math.min(p.stats.maxVitality, v + m.vitalityRegenPerSecond / 60);
+  }
+  p.lastVit = p.stats.vitality;
+}
+
 function settlePlayer(sim, p) {
   if (sim.mode !== 'level') return;
   if (AIRBORNE.has(p.state)) { p.groundY = ground(sim, p); return; }

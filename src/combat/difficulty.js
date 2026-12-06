@@ -2,7 +2,7 @@
 // Easy = a derived copy rebuilt whenever the tweak panel changes something.
 import { config, configMeta } from '../config.js';
 
-const NEUTRAL = { perfectWindowBonus: 0, spamPenaltyMult: 1, bossStartupMult: 1, bossDamageMult: 1, playerPostureTakenMult: 1, bossPostureTakenMult: 1, attackChanceMult: 1 };
+const NEUTRAL = { perfectWindowBonus: 0, spamPenaltyMult: 1, bossStartupMult: 1, bossDamageMult: 1, playerPostureTakenMult: 1, bossPostureTakenMult: 1, attackChanceMult: 1, vitalityRegenDelay: 0, vitalityRegenPerSecond: 0 };
 
 export function difficultyMods(difficulty) {
   return difficulty === 'easy' ? config.difficulty.easy : NEUTRAL;
