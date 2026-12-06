@@ -468,6 +468,23 @@ export function scenarios(api) {
     assert(minY > -1.0, 'should stay on the deck, not drop into the channel: minY=' + minY.toFixed(2));
   });
 
+  test('pathfinding: an alerted guard goes round the inner wall through the gate', () => {
+    const sim = level({ bossAI: true });
+    for (const e of sim.enemies) e.perceptive = false;
+    const g = sim.enemies[0];
+    place(g, -24, -40); g.yaw = 0;
+    place(sim.player, -20, -26); // courtyard side of the inner wall; straight line is blocked
+    api.alert(sim, g, false);
+    let best = Infinity, viaGate = false;
+    run(sim, 900, (i, s) => {
+      best = Math.min(best, Math.hypot(g.pos.x - s.player.pos.x, g.pos.z - s.player.pos.z));
+      if (Math.abs(g.pos.z + 33) < 1 && Math.abs(g.pos.x) < 3.2) viaGate = true;
+      return idle();
+    });
+    assert(viaGate, 'should pass through the inner gate');
+    assert(best < 3, 'should reach you: closest ' + best.toFixed(1));
+  });
+
   test('level determinism: same seed + inputs = identical state', () => {
     function replay() {
       const sim = createSim({ mode: 'level', seed: 4 });

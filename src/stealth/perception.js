@@ -10,6 +10,7 @@ import { config } from '../config.js';
 import { DT, DEG, turnToward, yawTo, dist2D, wrapAngle } from '../core/math.js';
 import { lineOfSight } from '../world/collision.js';
 import { inGrass } from '../world/level.js';
+import { steerTarget } from '../ai/nav.js';
 
 function setState(e, state, stun = 0) { e.state = state; e.t = 0; e.stun = stun; e.moveName = null; }
 
@@ -93,11 +94,12 @@ function canDisengage(e) {
   return e.state === 'idle' || e.state === 'approach' || e.state === 'strafe' || e.state === 'rest';
 }
 
-function walkTo(e, x, z, speed, turnDeg = 240) {
+function walkTo(sim, e, x, z, speed, turnDeg = 240) {
   const d = Math.hypot(x - e.pos.x, z - e.pos.z);
   if (d < 0.25) return true;
-  e.yaw = turnToward(e.yaw, yawTo(e.pos.x, e.pos.z, x, z), turnDeg * DEG * DT);
-  const sp = Math.min(speed * DT, d);
+  const to = steerTarget(sim, e, x, z); // around walls when the straight line is blocked
+  e.yaw = turnToward(e.yaw, yawTo(e.pos.x, e.pos.z, to.x, to.z), turnDeg * DEG * DT);
+  const sp = Math.min(speed * DT, Math.hypot(to.x - e.pos.x, to.z - e.pos.z) || d);
   e.pos.x += Math.sin(e.yaw) * sp;
   e.pos.z += Math.cos(e.yaw) * sp;
   e.walking = speed;
@@ -120,7 +122,7 @@ export function updateCalm(sim, e) {
         else e.yaw += Math.sin(e.t * 0.04) * 0.008; // glance around
         break;
       }
-      if (walkTo(e, wp[0], wp[1], speed)) {
+      if (walkTo(sim, e, wp[0], wp[1], speed)) {
         e.wait = e.patrol.length === 1 ? 1e9 : 90;
         e.patrolIdx++;
       }
@@ -129,13 +131,13 @@ export function updateCalm(sim, e) {
     case 'investigate': {
       const ls = e.lastSeen;
       e.yaw = turnToward(e.yaw, yawTo(e.pos.x, e.pos.z, ls.x, ls.z), 200 * DEG * DT);
-      if (dist2D(e.pos, ls) > 2 && e.t > 30) walkTo(e, ls.x, ls.z, speed * 0.7);
+      if (dist2D(e.pos, ls) > 2 && e.t > 30) walkTo(sim, e, ls.x, ls.z, speed * 0.7);
       break;
     }
     case 'search': {
       e.searchT++;
       const ls = e.lastSeen;
-      if (dist2D(e.pos, ls) > 1 && e.searchT < 240) walkTo(e, ls.x, ls.z, speed * 1.3);
+      if (dist2D(e.pos, ls) > 1 && e.searchT < 240) walkTo(sim, e, ls.x, ls.z, speed * 1.3);
       else e.yaw += Math.sin(e.searchT * 0.03) * 0.02;
       if (e.searchT > config.stealth.searchFrames) e.meter = Math.min(e.meter, 0.05);
       break;

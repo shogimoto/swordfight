@@ -8,6 +8,7 @@
 // Weighted attack choice uses distance plus two behaviour meters:
 //   turtle: how much the player has been holding guard near him  -> perilous attacks become likelier
 //   spam:   how many attack presses recently                      -> he deflects and counters instantly
+import { steerTarget } from './nav.js';
 import { config } from '../config.js';
 import { DT, DEG, turnToward, yawTo, dist2D } from '../core/math.js';
 import { createStats, regenPosture } from '../combat/stats.js';
@@ -174,10 +175,22 @@ export function updateEnemy(sim, b) {
         // lost sight of you: head for where he last saw you instead of homing in
         const ls = b.lastSeen;
         if (dist2D(b.pos, ls) > 0.6) {
-          b.yaw = turnToward(b.yaw, yawTo(b.pos.x, b.pos.z, ls.x, ls.z), c.turnRate * DEG * DT);
+          const to = steerTarget(sim, b, ls.x, ls.z);
+          b.yaw = turnToward(b.yaw, yawTo(b.pos.x, b.pos.z, to.x, to.z), c.turnRate * DEG * DT);
           b.pos.x += Math.sin(b.yaw) * c.walkSpeed * DT; b.pos.z += Math.cos(b.yaw) * c.walkSpeed * DT;
           b.walking = c.walkSpeed;
         }
+        break;
+      }
+      // in the level, a wall between you and him: path around it instead of pressing into it
+      const to = d > ai.closeRange ? steerTarget(sim, b, p.pos.x, p.pos.z) : p.pos;
+      const detour = to !== p.pos && (to.x !== p.pos.x || to.z !== p.pos.z);
+      if (detour) {
+        b.yaw = turnToward(b.yaw, yawTo(b.pos.x, b.pos.z, to.x, to.z), c.turnRate * DEG * DT);
+        b.pos.x += Math.sin(b.yaw) * c.runSpeed * DT; b.pos.z += Math.cos(b.yaw) * c.runSpeed * DT;
+        b.walking = c.runSpeed;
+        if (b.state === 'strafe') setState(b, 'approach');
+        b.plan = Math.max(b.plan, 10);
         break;
       }
       face(b, p, c.turnRate);
